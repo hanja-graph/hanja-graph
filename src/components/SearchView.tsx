@@ -16,9 +16,12 @@ function SearchResults(props: { words: Array<Word>; searchQuery: string }) {
     setNewHangul("");
     setNewHanja("");
     setNewEnglish("");
-    const hangulRe = /[\u3131-\uD79D]/giu;
+    const hanjaRe = /[\u4E00-\u9FFF]/u;
+    const hangulRe = /[\u3131-\uD79D]/gu;
     const alphaRe = /^[a-z0-9]+$/i;
-    if (props.searchQuery.match(hangulRe)) {
+    if (props.searchQuery.match(hanjaRe)) {
+      setNewHanja(props.searchQuery);
+    } else if (props.searchQuery.match(hangulRe)) {
       setNewHangul(props.searchQuery);
     } else if (props.searchQuery.match(alphaRe)) {
       setNewEnglish(props.searchQuery);
@@ -41,9 +44,13 @@ function SearchResults(props: { words: Array<Word>; searchQuery: string }) {
           {props.words.map((word: Word, i: any) => (
             <tr key={i}>
               {[
-                word.hanja,
-                word.hangul,
-                word.english,
+                ...(() => {
+                  const hanjaChars = /[\u4E00-\u9FFF]/;
+                  const hasHanjaInHangul = hanjaChars.test(word.hangul);
+                  const displayHanja = word.hanja ?? (hasHanjaInHangul ? word.hangul : null);
+                  const displayHangul = word.hanja ? word.hangul : (hasHanjaInHangul ? "" : word.hangul);
+                  return [displayHanja, displayHangul, word.english];
+                })(),
                 <Link to={`/card/${word.hanjaHangul}`}> card </Link>,
                 <button
                   onClick={() => {
