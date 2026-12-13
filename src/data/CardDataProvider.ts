@@ -343,15 +343,31 @@ export async function searchForCardWithEnglish(
   return unpackWordsFromQuery(results);
 }
 
+const kanjiToHanjaMap: Record<string, string> = {
+  "厳": "嚴",
+  // Add more mappings as needed
+};
+
+function mapKanjiToHanja(query: string): string {
+  return query
+    .split("")
+    .map((ch) => kanjiToHanjaMap[ch] ?? ch)
+    .join("");
+}
+
 export async function fuzzySearch(searchQuery: string): Promise<Array<Word>> {
   const word = await getWord(searchQuery);
   if (word != undefined) {
     return [word];
   }
   let words: Array<Word> = [];
-  words = words.concat(await searchForCardWithHanja(searchQuery));
-  words = words.concat(await searchForCardWithHangul(searchQuery));
-  words = words.concat(await searchForCardWithEnglish(searchQuery));
+  const mappedQuery = mapKanjiToHanja(searchQuery);
+  if (mappedQuery !== searchQuery) {
+    // Perform additional searches using the Hanja-mapped query to capture variant matches.
+    words = words.concat(await searchForCardWithHanja(mappedQuery));
+    words = words.concat(await searchForCardWithHangul(mappedQuery));
+    words = words.concat(await searchForCardWithEnglish(mappedQuery));
+  }
   words.sort(wordRelevanceSort);
   return words;
 }
