@@ -1,28 +1,28 @@
 import { queryDictionary, QueryResponse } from "../db/CardDatabase.js";
 import { CardReviewState } from "../scheduler/SM2";
 import wordListScheme from "../assets//schemas/word_list.sql?raw";
-import englishHanjaDefinitionSchema from "../assets//schemas/english_hanja_definition.sql?raw";
-import koreanHanjaDefinitionSchema from "../assets//schemas/korean_hanja_definition.sql?raw";
-import koreanPronunciationSchema from "../assets//schemas/korean_pronunciation.sql?raw";
+import hanjaReadingsSchema from "../assets//schemas/hanja_readings.sql?raw";
+
+
 import radicalsSchema from "../assets//schemas/radicals.sql?raw";
 import tagsSchema from "../assets//schemas/tags.sql?raw";
 import reviewsSchema from "../assets//schemas/reviews.sql?raw";
 
 import wordListData from "../assets//sources/bravender/word_list.sql?raw";
-import englishHanjaDefinitionData from "../assets//sources/bravender/english_hanja_definition.sql?raw";
-import koreanHanjaDefinitionData from "../assets//sources/bravender/korean_hanja_definition.sql?raw";
-import koreanPronunciationData from "../assets//sources/bravender/korean_pronunciation.sql?raw";
+import hanjaReadingsData from "../assets//sources/unihan/hanja_readings.sql?raw";
+
+
 import radicalsData from "../assets//sources/bravender/radicals.sql?raw";
 import tagsData from "../assets//sources/john/tags.sql?raw";
 import reviewsData from "../assets//sources/john/reviews.sql?raw";
 
-import wiktionaryEnglishHanjaDefinitions from "../assets//sources/wiktionary/english_hanja_definition.sql?raw";
-import wiktionarykoreanHanjaDefinitions from "../assets//sources/wiktionary/korean_hanja_definition.sql?raw";
-import wiktionaryKoreanPronunciation from "../assets//sources/wiktionary/korean_pronunciation.sql?raw";
-import wiktionaryWordList from "../assets//sources/wiktionary/word_list.sql?raw";
 
-import kengdicEnglishHanjaDefinitions from "../assets//sources/kengdic/english_hanja_definition.sql?raw";
-import kengdicKoreanPronunciation from "../assets//sources/kengdic/korean_pronunciation.sql?raw";
+
+
+
+
+
+
 import kengdicWordList from "../assets//sources/kengdic/word_list.sql?raw";
 
 export const loadTable = async (
@@ -71,34 +71,14 @@ export const initializeAndSeedDictionary = async () => {
   );
   console.log("Seeding English Hanja definitions.");
   await loadTable(
-    englishHanjaDefinitionSchema,
-    [
-      englishHanjaDefinitionData,
-      wiktionaryEnglishHanjaDefinitions,
-      kengdicEnglishHanjaDefinitions,
-    ],
-    "SELECT * FROM english_hanja_definition LIMIT 1;"
-  );
-  console.log("Seeding Korean Hanja definitions.");
-  await loadTable(
-    koreanHanjaDefinitionSchema,
-    [koreanHanjaDefinitionData, wiktionarykoreanHanjaDefinitions],
-    "SELECT * FROM korean_hanja_definition LIMIT 1;"
-  );
-  console.log("Seeding Korean pronunciation.");
-  await loadTable(
-    koreanPronunciationSchema,
-    [
-      koreanPronunciationData,
-      wiktionaryKoreanPronunciation,
-      kengdicKoreanPronunciation,
-    ],
-    "SELECT * FROM korean_pronunciation LIMIT 1;"
+    hanjaReadingsSchema,
+    [hanjaReadingsData],
+    "SELECT * FROM hanja_readings LIMIT 1;"
   );
   console.log("Seeding hanja words.");
   await loadTable(
     wordListScheme,
-    [wordListData, wiktionaryWordList, kengdicWordList],
+    [wordListData, kengdicWordList],
     "SELECT * FROM word_list LIMIT 1;"
   );
 
@@ -286,31 +266,24 @@ export async function getEnglishDefinitionForHanja(
   hanja: string
 ): Promise<string | undefined> {
   assertCharacter(hanja);
-  const englishMeaningQuery = `SELECT definition FROM english_hanja_definition WHERE hanja = '${hanja}'`;
-  const englishMeaningQueryResult = await queryDictionary(englishMeaningQuery);
-  const koreanMeaningQuery = `SELECT definition FROM korean_hanja_definition WHERE hanja = '${hanja}'`;
-  const koreanMeaningQueryResult = await queryDictionary(koreanMeaningQuery);
-  let definition: string = "";
-  for (const [idx, res] of koreanMeaningQueryResult.values.entries()) {
-    definition = definition + res[0];
-    if (idx + 1 < koreanMeaningQueryResult.values.length) {
-      definition = definition + ", ";
+  const codepoint = 'U+' + hanja.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0');
+  const query = `SELECT korean_hangul, definition FROM hanja_readings WHERE codepoint = '${codepoint}'`;
+  const result = await queryDictionary(query);
+  if (result.values.length === 0) {
+    return undefined;
+  }
+  const [koreanHangul, definition] = result.values[0];
+  let def = '';
+  if (koreanHangul) {
+    def += koreanHangul;
+    if (definition) {
+      def += '/';
     }
   }
-  if (
-    koreanMeaningQueryResult.values.length > 0 &&
-    englishMeaningQueryResult.values.length > 0
-  ) {
-    definition += "/";
+  if (definition) {
+    def += definition;
   }
-  for (const [idx, res] of englishMeaningQueryResult.values.entries()) {
-    definition = definition + res[0];
-    if (idx + 1 < englishMeaningQueryResult.values.length) {
-      definition = definition + ", ";
-    } else {
-    }
-  }
-  return definition;
+  return def;
 }
 
 export async function getSiblings(
