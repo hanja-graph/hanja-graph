@@ -23,7 +23,7 @@ import reviewsData from "../assets//sources/john/reviews.sql?raw";
 
 
 
-import kengdicWordList from "../assets//sources/kengdic/word_list.sql?raw";
+import { getWordListSource, loadWordListSeed } from "./wordListSource.js";
 
 export const loadTable = async (
   schema: any,
@@ -76,9 +76,12 @@ export const initializeAndSeedDictionary = async () => {
     "SELECT * FROM hanja_readings LIMIT 1;"
   );
   console.log("Seeding hanja words.");
+  const wordListSource = getWordListSource();
+  console.log(`Seeding word_list from ${wordListSource}.`);
+  const selectedWordList = await loadWordListSeed(wordListSource);
   await loadTable(
     wordListScheme,
-    [wordListData, kengdicWordList],
+    [wordListData, selectedWordList],
     "SELECT * FROM word_list LIMIT 1;"
   );
 
@@ -361,9 +364,13 @@ export async function fuzzySearch(searchQuery: string): Promise<Array<Word>> {
     return [word];
   }
   let words: Array<Word> = [];
+  // Always search with the raw query so Hangul and English lookups keep working.
+  words = words.concat(await searchForCardWithHanja(searchQuery));
+  words = words.concat(await searchForCardWithHangul(searchQuery));
+  words = words.concat(await searchForCardWithEnglish(searchQuery));
   const mappedQuery = mapKanjiToHanja(searchQuery);
   if (mappedQuery !== searchQuery) {
-    // Perform additional searches using the Hanja-mapped query to capture variant matches.
+    // Additionally search using the Hanja-mapped query to capture Kanji→Hanja variant matches.
     words = words.concat(await searchForCardWithHanja(mappedQuery));
     words = words.concat(await searchForCardWithHangul(mappedQuery));
     words = words.concat(await searchForCardWithEnglish(mappedQuery));

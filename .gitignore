@@ -12,6 +12,12 @@ dist
 dist-ssr
 *.local
 
+# Raw downloaded dictionary data (large, not for VCS)
+data-raw/
+Unihan.zip
+Unihan/
+전체 내려받기_*.zip
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json

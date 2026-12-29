@@ -37,6 +37,16 @@ const initDBEngine = async function () {
       const capi = newSqlite3Singleton.capi;
       sqlite3Singleton = newSqlite3Singleton;
       poolSingleton = await sqlite3Singleton.installOpfsSAHPoolVfs();
+      // Some failure modes (e.g. failing to acquire sync access handles on
+      // an OPFS file already held open by another tab) can surface here as a
+      // resolved non-pool value instead of a rejection. Validate the pool
+      // before proceeding so callers can fall back to another provider.
+      if (typeof poolSingleton?.OpfsSAHPoolDb !== "function") {
+        console.log("Error while loading OPFS pool implementation");
+        console.log(poolSingleton);
+        poolSingleton = undefined;
+        return undefined;
+      }
       console.log("Successfully initialized OPFS pool implementation");
       console.log(
         `sqlite3 version=${capi.sqlite3_libversion()}, sourceId=${capi.sqlite3_sourceid()}`
@@ -60,31 +70,47 @@ const mountDictionaryDatabase = async (poolUtil, dbPath) => {
 onmessage = async function (e) {
   uuid = e.data["uuid"];
   if (e.data["type"] !== undefined && e.data["type"] == "init") {
-    const dbEngine = await initDBEngine();
-    if (!dbEngine) {
+    // Always post a response for the "init" message, even when something
+    // throws, so the main thread's initOPFSWorker() promise always
+    // resolves (and can fall back to another query provider) instead of
+    // hanging forever on an unhandled worker exception.
+    try {
+      const dbEngine = await initDBEngine();
+      if (!dbEngine) {
+        postMessage({
+          initSucceeded: false,
+          reason: "Could not create DB engine.",
+          uuid: uuid,
+        });
+        return;
+      }
+      const dictionaryDB = await mountDictionaryDatabase(
+        dbEngine,
+        DICTIONARY_DB_FILE_NAME
+      );
+      if (!dictionaryDB) {
+        postMessage({
+          initSucceeded: false,
+          reason: "Could not create or access dictionary DB.",
+          uuid: uuid,
+        });
+        return;
+      }
       postMessage({
-        initSucceeded: false,
-        reason: "Could not create DB engine.",
+        initSucceeded: true,
         uuid: uuid,
       });
-      return;
-    }
-    const dictionaryDB = await mountDictionaryDatabase(
-      dbEngine,
-      DICTIONARY_DB_FILE_NAME
-    );
-    if (!dictionaryDB) {
+    } catch (error) {
+      console.log("Error while initializing dictionary DB");
+      console.log(error);
       postMessage({
         initSucceeded: false,
-        reason: "Could not create or access dictionary DB.",
+        reason:
+          "Could not create or access dictionary DB: " +
+          (error && error.message ? error.message : String(error)),
         uuid: uuid,
       });
-      return;
     }
-    postMessage({
-      initSucceeded: true,
-      uuid: uuid,
-    });
     return;
   } else if (e.data["type"] !== undefined && e.data["type"] == "query") {
     if (!e.data["query"]) {

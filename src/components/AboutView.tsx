@@ -73,6 +73,14 @@ export default function About() {
           project. 2023.
         </li>
         <li>
+          <a href="https://krdict.korean.go.kr">
+            한국어기초사전 (Korean Basic Dictionary)
+          </a>{" "}
+          (retrieved December 19, 2026), from the National Institute of Korean
+          Language; licensed under CC BY-SA 2.0 KR. The default word-list
+          source.
+        </li>
+        <li>
           <a href="https://react.dev/">ReactJS</a>, the ubiquitious front-end
           framework.
         </li>
