@@ -81,6 +81,17 @@ export default function About() {
           source.
         </li>
         <li>
+          <a href="https://github.com/evanclan/OpenJLPT">OpenJLPT</a>{" "}
+          (retrieved December 30, 2026), a JLPT N5–N1 vocabulary list licensed
+          under CC BY-SA 4.0. The default Japanese word-list source.
+        </li>
+        <li>
+          <a href="http://www.edrdg.org/jmdict/edict.html">JMdict/EDRDG</a>{" "}
+          (retrieved December 30, 2026), a Japanese–English dictionary
+          licensed under CC BY-SA 4.0, copyright James William BREEN &amp;
+          EDRDG. An optional Japanese word-list source.
+        </li>
+        <li>
           <a href="https://react.dev/">ReactJS</a>, the ubiquitious front-end
           framework.
         </li>

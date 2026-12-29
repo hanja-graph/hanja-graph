@@ -1,6 +1,7 @@
 import { queryDictionary, QueryResponse } from "../db/CardDatabase.js";
 import { CardReviewState } from "../scheduler/SM2";
 import wordListScheme from "../assets//schemas/word_list.sql?raw";
+import japaneseWordListSchema from "../assets//schemas/japanese_word_list.sql?raw";
 import hanjaReadingsSchema from "../assets//schemas/hanja_readings.sql?raw";
 
 
@@ -24,6 +25,10 @@ import reviewsData from "../assets//sources/john/reviews.sql?raw";
 
 
 import { getWordListSource, loadWordListSeed } from "./wordListSource.js";
+import {
+  getJapaneseWordListSource,
+  loadJapaneseWordListSeed,
+} from "./japaneseWordListSource.js";
 
 export const loadTable = async (
   schema: any,
@@ -83,6 +88,17 @@ export const initializeAndSeedDictionary = async () => {
     wordListScheme,
     [wordListData, selectedWordList],
     "SELECT * FROM word_list LIMIT 1;"
+  );
+
+  console.log("Seeding Japanese words.");
+  const japaneseWordListSource = getJapaneseWordListSource();
+  console.log(`Seeding japanese_word_list from ${japaneseWordListSource}.`);
+  const selectedJapaneseWordList =
+    await loadJapaneseWordListSeed(japaneseWordListSource);
+  await loadTable(
+    japaneseWordListSchema,
+    [selectedJapaneseWordList],
+    "SELECT * FROM japanese_word_list LIMIT 1;"
   );
 
   console.log("Seeding tags.");
