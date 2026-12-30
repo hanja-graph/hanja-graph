@@ -8,7 +8,7 @@ function SearchResults(props: { words: Array<Word> }) {
       <table className="search-table">
         <thead>
           <tr>
-            {["漢字", "読", "english"].map((columnName: any, i: any) => (
+            {["漢字", "読", "English"].map((columnName: any, i: any) => (
               <td key={i}>{columnName}</td>
             ))}
           </tr>
