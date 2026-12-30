@@ -32,7 +32,7 @@ function SearchResults(props: { words: Array<Word>; searchQuery: string }) {
       <table>
         <thead>
           <tr>
-            {["hanja", "hangul", "kana", "english", "card", "+"].map(
+            {["漢字", "読", "english", "card", "+"].map(
               (columnName: any, i: any) => (
                 <td key={i}>{columnName}</td>
               )
@@ -50,14 +50,18 @@ function SearchResults(props: { words: Array<Word>; searchQuery: string }) {
                   const displayHanja = word.isJapanese
                     ? word.hanja
                     : word.hanja ?? (hasHanjaInHangul ? word.hangul : null);
-                  const displayHangul = word.isJapanese
-                    ? ""
+                  // The reading column merges the former hangul and kana columns:
+                  // Japanese words show their kana reading, Korean words show
+                  // their hangul (blank when it is really hanja, which the
+                  // 漢字 column already displays).
+                  const displayReading = word.isJapanese
+                    ? word.reading ?? ""
                     : word.hanja
                       ? word.hangul
                       : hasHanjaInHangul
                         ? ""
                         : word.hangul;
-                  return [displayHanja, displayHangul, word.reading ?? "", word.english];
+                  return [displayHanja, displayReading, word.english];
                 })(),
                 ...(word.isJapanese
                   ? [<span key="jp-card">-</span>, <span key="jp-plus">-</span>]
@@ -101,7 +105,6 @@ function SearchResults(props: { words: Array<Word>; searchQuery: string }) {
                 }}
               />
             </td>
-            <td>-</td>
             <td>
               <input
                 size={3}
