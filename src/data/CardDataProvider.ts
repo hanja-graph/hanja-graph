@@ -504,6 +504,34 @@ export async function getJapaneseSiblings(
   return unpackJapaneseWordsFromQuery(queryResult);
 }
 
+/**
+ * Japanese words sharing a kanji character, with cross-script variant
+ * expansion. Korean hanja are stored in traditional form (e.g. 韓國) while
+ * Japanese vocabulary uses shinjitai (e.g. 韓国), so a plain `LIKE` on one
+ * form silently misses the other. This expands the search through
+ * `mapKanjiVariants` so a traditional character also reaches shinjitai rows
+ * (and vice versa). It is the cross-language sibling lookup used by the card
+ * view; unlike `getJapaneseSiblings` it takes no reading to exclude, because
+ * the Korean card word never appears in `japanese_word_list`.
+ */
+export async function getJapaneseSiblingsForCharacter(
+  hanja: string
+): Promise<Array<Word>> {
+  assertCharacter(hanja);
+  const variants = new Set<string>([hanja]);
+  variants.add(mapKanjiVariants(hanja));
+  const likeClauses = Array.from(variants)
+    .map((variant) => `hanja LIKE '%${variant}%'`)
+    .join(" OR ");
+  const query = `
+  SELECT hanja, reading, english, priority
+    FROM japanese_word_list
+   WHERE ${likeClauses}
+   ORDER BY priority DESC, length(reading) LIMIT 30;`;
+  const queryResult = await queryDictionary(query);
+  return unpackJapaneseWordsFromQuery(queryResult);
+}
+
 export async function searchForCardWithHanja(
   searchQuery: string
 ): Promise<Array<Word>> {

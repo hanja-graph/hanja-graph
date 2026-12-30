@@ -1,10 +1,12 @@
 import React from "react";
+import { Link } from "react-router-dom";
 import Popup from "reactjs-popup";
 import "reactjs-popup/dist/index.css";
 import {
   getWord,
   getSiblings,
   getEnglishDefinitionForHanja,
+  getJapaneseSiblingsForCharacter,
   Word,
 } from "../data/CardDataProvider.js";
 
@@ -52,7 +54,8 @@ class SiblingsViewProps {
   constructor(
     readonly siblings: Array<Word>,
     readonly hanja: string | null,
-    readonly englishMeaning: string
+    readonly englishMeaning: string,
+    readonly japaneseSiblings: Array<Word>
   ) {}
 }
 
@@ -74,6 +77,22 @@ class SiblingsView extends React.Component<SiblingsViewProps, any> {
           {this.props.hanja} / {this.props.englishMeaning}{" "}
         </div>
         <div>{rows}</div>
+        {this.props.japaneseSiblings.length > 0 && (
+          <div>
+            <p>Japanese words sharing {this.props.hanja}:</p>
+            <ul>
+              {this.props.japaneseSiblings.map((sibling, i) => (
+                <li key={i}>
+                  <Link to={`/word/jp/${sibling.hanjaHangul}`}>
+                    {sibling.hanja ?? ""} {sibling.hangul}
+                  </Link>
+                  {" — "}
+                  {sibling.english}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
       </div>
     );
   }
@@ -118,14 +137,20 @@ export default class CardView extends React.Component<
                 siblings: [],
                 hanja: null,
                 englishMeaning: "",
+                japaneseSiblings: [],
               });
             } else {
-              const siblings = await getSiblings(hanja[i], word.hangul);
-              let englishMeaning = await getEnglishDefinitionForHanja(hanja[i]);
+              const [siblings, englishMeaning, japaneseSiblings] =
+                await Promise.all([
+                  getSiblings(hanja[i], word.hangul),
+                  getEnglishDefinitionForHanja(hanja[i]),
+                  getJapaneseSiblingsForCharacter(hanja[i]),
+                ]);
               siblingsLists.push({
                 siblings: siblings,
                 hanja: hanja[i],
                 englishMeaning: englishMeaning ? englishMeaning : "",
+                japaneseSiblings: japaneseSiblings,
               });
             }
           }
@@ -172,6 +197,7 @@ export default class CardView extends React.Component<
                     siblings={this.state.siblings[i].siblings}
                     hanja={this.state.siblings[i].hanja}
                     englishMeaning={this.state.siblings[i].englishMeaning}
+                    japaneseSiblings={this.state.siblings[i].japaneseSiblings}
                   />
                 </div>
               </Popup>
