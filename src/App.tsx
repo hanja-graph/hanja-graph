@@ -69,11 +69,13 @@ export default function App() {
             <Route path="card">
               <Route path="kr/:hanjaHangul" element={<CardWrapper lang="kr" />} />
               <Route path="jp/:hanjaHangul" element={<CardWrapper lang="jp" />} />
+              <Route path="cn/:hanjaHangul" element={<CardWrapper lang="cn" />} />
               <Route path=":hanjaHangul" element={<LegacyCardRedirect />} />
             </Route>
             <Route path="word">
               <Route path="jp/:word" element={<WordWrapper lang="jp" />} />
               <Route path="kr/:word" element={<WordWrapper lang="kr" />} />
+              <Route path="cn/:word" element={<WordWrapper lang="cn" />} />
             </Route>
             <Route path="decks" element={<DecksView />} />
             <Route path="study">
@@ -126,7 +128,7 @@ function Layout() {
   );
 }
 
-function CardWrapper(props: { lang: "jp" | "kr" }) {
+function CardWrapper(props: { lang: "jp" | "kr" | "cn" }) {
   const { hanjaHangul } = useParams();
   if (hanjaHangul == undefined) {
     return (
@@ -158,7 +160,7 @@ function LegacyCardRedirect() {
   return <Navigate to={`/card/kr/${hanjaHangul}`} replace />;
 }
 
-function WordWrapper(props: { lang: "jp" | "kr" }) {
+function WordWrapper(props: { lang: "jp" | "kr" | "cn" }) {
   const { word } = useParams();
   if (word == undefined) {
     return (

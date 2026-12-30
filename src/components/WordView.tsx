@@ -5,15 +5,19 @@ import "reactjs-popup/dist/index.css";
 import {
   getWord,
   getJapaneseWord,
+  getChineseWord,
   getHanjaReadingInfo,
   HanjaReadingInfo,
   getSiblings,
   getJapaneseSiblings,
+  getChineseSiblings,
   getJapaneseSiblingsForCharacter,
   getKoreanSiblingsForCharacter,
+  getChineseSiblingsForCharacter,
   getCrossLanguageCognate,
   addCardToDeck,
   Word,
+  WordLanguage,
 } from "../data/CardDataProvider";
 import { romajiListToKana } from "../data/romajiToKana";
 import {
@@ -30,7 +34,8 @@ import {
  * Mandarin, English definition), and sibling words sharing a character.
  *
  * `lang` selects the dictionary: "kr" looks the word up in `word_list`
- * (Korean), "jp" in `japanese_word_list` (Japanese). `word` is the word's
+ * (Korean), "jp" in `japanese_word_list` (Japanese), "cn" in
+ * `chinese_word_list` (Chinese, CC-CEDICT). `word` is the word's
  * `hanjaHangul` key (hanja + reading, or the reading alone for native-only
  * words).
  *
@@ -48,13 +53,21 @@ interface CharacterDetail {
   readonly info: HanjaReadingInfo | undefined;
   readonly siblings: Array<Word>;
   readonly crossSiblings: Array<Word>;
-  readonly crossLang: "kr" | "jp";
+  readonly crossLang: WordLanguage;
 }
 
 interface WordViewProps {
-  readonly lang: "jp" | "kr";
+  readonly lang: WordLanguage;
   readonly word: string;
 }
+
+/** English name of a language, for prose and labels. */
+const languageName = (lang: WordLanguage): string =>
+  lang === "jp" ? "Japanese" : lang === "cn" ? "Chinese" : "Korean";
+
+/** CJK-language name shown on the 言語 row. */
+const languageHanzi = (lang: WordLanguage): string =>
+  lang === "jp" ? "日本" : lang === "cn" ? "中文" : "韓";
 
 /** How many sibling words are shown before the list collapses. */
 const SIBLINGS_COLLAPSED_COUNT = 3;
@@ -65,7 +78,10 @@ const SIBLINGS_COLLAPSED_COUNT = 3;
  * (and "less" collapses it again). Sibling lists can run to hundreds of
  * entries, so this keeps the page scannable.
  */
-function SiblingList(props: { siblings: Array<Word>; lang: "kr" | "jp" }) {
+function SiblingList(props: {
+  siblings: Array<Word>;
+  lang: WordLanguage;
+}) {
   const [expanded, setExpanded] = useState(false);
   const visible = expanded
     ? props.siblings
@@ -190,7 +206,9 @@ export default function WordView(props: WordViewProps) {
         const found =
           props.lang === "jp"
             ? await getJapaneseWord(props.word)
-            : await getWord(props.word);
+            : props.lang === "cn"
+              ? await getChineseWord(props.word)
+              : await getWord(props.word);
         if (cancelled) {
           return;
         }
@@ -207,11 +225,22 @@ export default function WordView(props: WordViewProps) {
             const [info, siblings, crossSiblings] = await Promise.all([
               getHanjaReadingInfo(character),
               props.lang === "jp"
-                ? getJapaneseSiblings(character, found.reading ?? found.hangul)
-                : getSiblings(character, found.hangul),
-              props.lang === "jp"
-                ? getKoreanSiblingsForCharacter(character)
-                : getJapaneseSiblingsForCharacter(character),
+                ? getJapaneseSiblings(
+                    character,
+                    found.reading ?? found.hangul
+                  )
+                : props.lang === "cn"
+                  ? getChineseSiblings(
+                      character,
+                      found.reading ?? found.hangul
+                    )
+                  : getSiblings(character, found.hangul),
+              // Chinese words cross over to the Korean dictionary (the app's
+              // primary language); Korean and Japanese cross over to each
+              // other.
+              props.lang === "kr"
+                ? getJapaneseSiblingsForCharacter(character)
+                : getKoreanSiblingsForCharacter(character),
             ]);
             if (cancelled) {
               return;
@@ -221,7 +250,7 @@ export default function WordView(props: WordViewProps) {
               info: info,
               siblings: siblings,
               crossSiblings: crossSiblings,
-              crossLang: props.lang === "jp" ? "kr" : "jp",
+              crossLang: props.lang === "kr" ? "jp" : "kr",
             });
           }
           const cognateWord = await cognatePromise;
@@ -252,9 +281,7 @@ export default function WordView(props: WordViewProps) {
     return (
       <div>
         <p>
-          No {props.lang === "jp" ? "Japanese" : "Korean"} word found for
-          {" "}
-          {props.word}.
+          No {languageName(props.lang)} word found for {props.word}.
         </p>
         <Link to="/search">Back to search</Link>
       </div>
@@ -292,9 +319,10 @@ export default function WordView(props: WordViewProps) {
           {word.hanja !== null && reading ? " " : ""}
           {reading ?? ""}
         </h2>
-        {/* Japanese words duplicate their kana reading into `hangul`, so the
-            same add-to-deck flow works for both languages; the card view
-            resolves the language from the word key. */}
+        {/* Japanese and Chinese words duplicate their reading (kana /
+            pinyin) into `hangul`, so the same add-to-deck flow works for
+            all three languages; the card view resolves the language from
+            the word key. */}
         <div className="add-to-deck">
           <input
             type="text"
@@ -323,7 +351,7 @@ export default function WordView(props: WordViewProps) {
         <tbody>
           <tr>
             <td className="label">言語</td>
-            <td>{props.lang === "jp" ? "日本" : "韓"}</td>
+            <td>{languageHanzi(props.lang)}</td>
           </tr>
           {word.hanja !== null && (
             <tr>
@@ -332,16 +360,18 @@ export default function WordView(props: WordViewProps) {
             </tr>
           )}
           <tr>
-            <td className="label">{word.isJapanese ? "よみ" : "한글"}</td>
+            <td className="label">
+              {word.isJapanese ? "よみ" : word.isChinese ? "拼音" : "한글"}
+            </td>
             <td>{reading}</td>
           </tr>
           {cognate && (
             <tr>
-              <td className="label">同根語 ({props.lang === "jp" ? "韓" : "日本"})</td>
+              <td className="label">
+                同根語 ({languageHanzi(cognate.lang)})
+              </td>
               <td>
-                <Link
-                  to={`/word/${props.lang === "jp" ? "kr" : "jp"}/${cognate.hanjaHangul}`}
-                >
+                <Link to={`/word/${cognate.lang}/${cognate.hanjaHangul}`}>
                   {cognate.hanja ?? ""}{" "}
                   {cognate.isJapanese ? cognate.reading : cognate.hangul} —{" "}
                   {cognate.english}
@@ -418,7 +448,7 @@ export default function WordView(props: WordViewProps) {
               {detail.siblings.length > 0 && (
                 <div>
                   <p>
-                    {props.lang === "jp" ? "Japanese" : "Korean"} words sharing{" "}
+                    {languageName(props.lang)} words sharing{" "}
                     {detail.character}:
                   </p>
                   <SiblingList siblings={detail.siblings} lang={props.lang} />
@@ -427,8 +457,8 @@ export default function WordView(props: WordViewProps) {
               {crossSiblingsWithoutCognate(detail).length > 0 && (
                 <div>
                   <p>
-                    {detail.crossLang === "jp" ? "Japanese" : "Korean"} words
-                    sharing {detail.character}:
+                    {languageName(detail.crossLang)} words sharing{" "}
+                    {detail.character}:
                   </p>
                   <SiblingList
                     siblings={crossSiblingsWithoutCognate(detail)}

@@ -20,25 +20,29 @@ function SearchResults(props: { words: Array<Word> }) {
               {(() => {
                 const hanjaChars = /[\u4E00-\u9FFF]/;
                 const hasHanjaInHangul = hanjaChars.test(word.hangul);
-                const displayHanja = word.isJapanese
-                  ? word.hanja
-                  : word.hanja ?? (hasHanjaInHangul ? word.hangul : null);
+                // Japanese and Chinese words always carry their headword
+                // in `hanja`; Korean words may not have one at all.
+                const displayHanja =
+                  word.isJapanese || word.isChinese
+                    ? word.hanja
+                    : word.hanja ?? (hasHanjaInHangul ? word.hangul : null);
                 // The reading column merges the former hangul and kana columns:
-                // Japanese words show their kana reading, Korean words show
-                // their hangul (blank when it is really hanja, which the
-                // 漢字 column already displays).
-                const displayReading = word.isJapanese
-                  ? word.reading ?? ""
-                  : word.hanja
-                    ? word.hangul
-                    : hasHanjaInHangul
-                      ? ""
-                      : word.hangul;
+                // Japanese words show their kana reading, Chinese words show
+                // their pinyin, Korean words show their hangul (blank when it
+                // is really hanja, which the 漢字 column already displays).
+                const displayReading =
+                  word.isJapanese || word.isChinese
+                    ? word.reading ?? ""
+                    : word.hanja
+                      ? word.hangul
+                      : hasHanjaInHangul
+                        ? ""
+                        : word.hangul;
                 // Every data column links to the dictionary-style word page,
                 // which shows everything the database knows about the word.
                 // The lookup key is the word's hanjaHangul (hanja + reading,
                 // or the reading alone for native-only words).
-                const wordPath = `/word/${word.isJapanese ? "jp" : "kr"}/${word.hanjaHangul}`;
+                const wordPath = `/word/${word.lang}/${word.hanjaHangul}`;
                 const linkCell = (value: string | null) =>
                   value ? (
                     <Link to={wordPath} className="word-link">

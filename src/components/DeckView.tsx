@@ -34,7 +34,7 @@ function DeckTable(props: {
                 entry.word.hangul,
                 entry.word.english,
                 <Link
-                  to={`/card/${entry.word.isJapanese ? "jp" : "kr"}/${entry.word.hanjaHangul}`}
+                  to={`/card/${entry.word.lang}/${entry.word.hanjaHangul}`}
                 >{" "}
                   card{" "}
                 </Link>,

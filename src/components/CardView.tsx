@@ -7,6 +7,7 @@ import {
   getSiblings,
   getKoreanSiblingsForCharacter,
   getJapaneseSiblingsForCharacter,
+  getChineseSiblingsForCharacter,
   getEnglishDefinitionForHanja,
   Word,
 } from "../data/CardDataProvider.js";
@@ -51,15 +52,42 @@ class SiblingView extends React.Component<SiblingViewProps, SiblingViewState> {
   }
 }
 
+/**
+ * Siblings of one character from the *other* language's dictionary, shown
+ * beneath the same-language section. A Chinese card can carry a section for
+ * each of the two other languages; Korean and Japanese cards carry one.
+ */
+interface CrossSiblingsSection {
+  readonly language: "jp" | "kr";
+  readonly siblings: Array<Word>;
+}
+
 class SiblingsViewProps {
   constructor(
     readonly siblings: Array<Word>,
     readonly hanja: string | null,
     readonly englishMeaning: string,
-    readonly crossSiblings: Array<Word>,
-    readonly crossLanguage: "jp" | "kr"
+    readonly crossSections: Array<CrossSiblingsSection>
   ) {}
 }
+
+const crossLanguageLabel = (language: "jp" | "kr"): string =>
+  language === "jp" ? "Japanese" : "Korean";
+
+/**
+ * True for CJK ideographs — the codepoint blocks the sibling lookups accept.
+ * A few CC-CEDICT heads are not CJK at all (e.g. "110", "3C"); those
+ * characters get a disabled button instead of a sibling lookup.
+ */
+const isCJKCharacter = (ch: string): boolean => {
+  const cp = ch.codePointAt(0)!;
+  return (
+    (cp >= 0x3400 && cp <= 0x4dbf) ||
+    (cp >= 0x4e00 && cp <= 0x9fff) ||
+    (cp >= 0xf900 && cp <= 0xfaff) ||
+    (cp >= 0x20000 && cp <= 0x2a6df)
+  );
+};
 
 class SiblingsView extends React.Component<SiblingsViewProps, any> {
   constructor(props: SiblingsViewProps) {
@@ -79,26 +107,28 @@ class SiblingsView extends React.Component<SiblingsViewProps, any> {
           {this.props.hanja} / {this.props.englishMeaning}{" "}
         </div>
         <div>{rows}</div>
-        {this.props.crossSiblings.length > 0 && (
-          <div>
-            <p>
-              {this.props.crossLanguage === "jp" ? "Japanese" : "Korean"}{" "}
-              words sharing {this.props.hanja}:
-            </p>
-            <ul>
-              {this.props.crossSiblings.map((sibling, i) => (
-                <li key={i}>
-                  <Link
-                    to={`/word/${this.props.crossLanguage}/${sibling.hanjaHangul}`}
-                  >
-                    {sibling.hanja ?? ""} {sibling.hangul}
-                  </Link>
-                  {" — "}
-                  {sibling.english}
-                </li>
-              ))}
-            </ul>
-          </div>
+        {this.props.crossSections.map((section, si) =>
+          section.siblings.length > 0 ? (
+            <div key={si}>
+              <p>
+                {crossLanguageLabel(section.language)} words sharing{" "}
+                {this.props.hanja}:
+              </p>
+              <ul>
+                {section.siblings.map((sibling, i) => (
+                  <li key={i}>
+                    <Link
+                      to={`/word/${section.language}/${sibling.hanjaHangul}`}
+                    >
+                      {sibling.hanja ?? ""} {sibling.hangul}
+                    </Link>
+                    {" — "}
+                    {sibling.english}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null
         )}
       </div>
     );
@@ -134,12 +164,61 @@ export default class CardView extends React.Component<
   updateView(props: CardViewProps) {
     const queryData = async () => {
       try {
-        // Decks can mix Korean and Japanese words, so resolve the language
-        // from the word key rather than assuming Korean.
+        // Decks can mix Korean, Japanese, and Chinese words, so resolve the
+        // language from the word key rather than assuming Korean.
         const word = await getWordInAnyLanguage(props.hanjaHangul);
         if (word) {
           const siblingsLists: Array<SiblingsViewProps> = [];
-          if (word.isJapanese) {
+          if (word.isChinese) {
+            // Chinese words are stored under both traditional and simplified
+            // heads; the card iterates the headword characters. A few heads
+            // are not CJK at all (e.g. "110", "3C") — those characters get a
+            // disabled section instead of a sibling lookup.
+            const head = word.hanja;
+            if (head == null) {
+              for (let i = 0; i < word.hangul.length; i++) {
+                siblingsLists.push({
+                  siblings: [],
+                  hanja: null,
+                  englishMeaning: "",
+                  crossSections: [],
+                });
+              }
+            } else {
+              for (let i = 0; i < head.length; i++) {
+                const ch = head[i];
+                if (!isCJKCharacter(ch)) {
+                  siblingsLists.push({
+                    siblings: [],
+                    hanja: null,
+                    englishMeaning: "",
+                    crossSections: [],
+                  });
+                  continue;
+                }
+                const [
+                  siblings,
+                  englishMeaning,
+                  koreanSiblings,
+                  japaneseSiblings,
+                ] = await Promise.all([
+                  getChineseSiblingsForCharacter(ch),
+                  getEnglishDefinitionForHanja(ch),
+                  getKoreanSiblingsForCharacter(ch),
+                  getJapaneseSiblingsForCharacter(ch),
+                ]);
+                siblingsLists.push({
+                  siblings: siblings,
+                  hanja: ch,
+                  englishMeaning: englishMeaning ? englishMeaning : "",
+                  crossSections: [
+                    { language: "kr", siblings: koreanSiblings },
+                    { language: "jp", siblings: japaneseSiblings },
+                  ],
+                });
+              }
+            }
+          } else if (word.isJapanese) {
             // Japanese words are keyed on kanji, not on the kana reading:
             // the reading does not line up character-for-character with the
             // kanji, so iterate the kanji themselves. A native-only word
@@ -151,8 +230,7 @@ export default class CardView extends React.Component<
                   siblings: [],
                   hanja: null,
                   englishMeaning: "",
-                  crossSiblings: [],
-                  crossLanguage: "kr",
+                  crossSections: [],
                 });
               }
             } else {
@@ -167,8 +245,7 @@ export default class CardView extends React.Component<
                   siblings: siblings,
                   hanja: kanji[i],
                   englishMeaning: englishMeaning ? englishMeaning : "",
-                  crossSiblings: koreanSiblings,
-                  crossLanguage: "kr",
+                  crossSections: [{ language: "kr", siblings: koreanSiblings }],
                 });
               }
             }
@@ -180,8 +257,7 @@ export default class CardView extends React.Component<
                   siblings: [],
                   hanja: null,
                   englishMeaning: "",
-                  crossSiblings: [],
-                  crossLanguage: "jp",
+                  crossSections: [],
                 });
               } else {
                 const [siblings, englishMeaning, japaneseSiblings] =
@@ -194,8 +270,7 @@ export default class CardView extends React.Component<
                   siblings: siblings,
                   hanja: hanja[i],
                   englishMeaning: englishMeaning ? englishMeaning : "",
-                  crossSiblings: japaneseSiblings,
-                  crossLanguage: "jp",
+                  crossSections: [{ language: "jp", siblings: japaneseSiblings }],
                 });
               }
             }
@@ -221,14 +296,16 @@ export default class CardView extends React.Component<
     const rows = [];
     let extra = "";
     if (this.state.word) {
-      // Japanese cards display one button per kanji (the reading is shown in
-      // the popup, not per-character); Korean cards display the hangul
-      // syllables. A word with no kanji falls back to per-kana characters.
-      const chars = this.state.word.isJapanese
-        ? this.state.word.hanja != null
+      // Japanese and Chinese cards display one button per headword character
+      // (the reading is shown in the popup, not per-character); Korean cards
+      // display the hangul syllables. A word with no headword falls back to
+      // per-reading characters.
+      const usesHeadword =
+        this.state.word.isJapanese || this.state.word.isChinese;
+      const chars =
+        usesHeadword && this.state.word.hanja != null
           ? Array.from(this.state.word.hanja)
-          : Array.from(this.state.word.hangul)
-        : Array.from(this.state.word.hangul);
+          : Array.from(this.state.word.hangul);
       for (let i = 0; i < chars.length; i++) {
         if (i < this.state.siblings.length) {
           if (this.state.siblings[i].hanja == null) {
@@ -251,8 +328,7 @@ export default class CardView extends React.Component<
                     siblings={this.state.siblings[i].siblings}
                     hanja={this.state.siblings[i].hanja}
                     englishMeaning={this.state.siblings[i].englishMeaning}
-                    crossSiblings={this.state.siblings[i].crossSiblings}
-                    crossLanguage={this.state.siblings[i].crossLanguage}
+                    crossSections={this.state.siblings[i].crossSections}
                   />
                 </div>
               </Popup>
