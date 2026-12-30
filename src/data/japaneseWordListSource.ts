@@ -5,8 +5,9 @@
  * Two datasets are available:
  *  - `openjlpt`: the OpenJLPT vocabulary list (JLPT N5–N1, ~7.8k words),
  *    the default because it is compact and curated per JLPT level.
- *  - `jmdict`: the JMdict/EDRDG dictionary filtered to priority-marked
- *    (common) entries (~38k words), a comprehensive optional source.
+ *  - `jmdict`: the full JMdict/EDRDG dictionary (~335k words), a
+ *    comprehensive optional source. Each row also carries a `priority`
+ *    commonness score so search results rank common words first.
  *
  * The selection is persisted in localStorage so it survives reloads. Because
  * the seed SQL is large, only the selected dataset is loaded (via a lazy

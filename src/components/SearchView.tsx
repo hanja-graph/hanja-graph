@@ -17,7 +17,7 @@ function SearchResults(props: { words: Array<Word>; searchQuery: string }) {
     setNewHanja("");
     setNewEnglish("");
     const hanjaRe = /[\u4E00-\u9FFF]/u;
-    const hangulRe = /[\u3131-\uD79D]/gu;
+    const hangulRe = /[\u1100-\u11FF\u3130-\u318F\uAC00-\uD7A3]/gu;
     const alphaRe = /^[a-z0-9]+$/i;
     if (props.searchQuery.match(hanjaRe)) {
       setNewHanja(props.searchQuery);
@@ -32,7 +32,7 @@ function SearchResults(props: { words: Array<Word>; searchQuery: string }) {
       <table>
         <thead>
           <tr>
-            {["hanja", "hangul", "english", "card", "+"].map(
+            {["hanja", "hangul", "kana", "english", "card", "+"].map(
               (columnName: any, i: any) => (
                 <td key={i}>{columnName}</td>
               )
@@ -47,18 +47,34 @@ function SearchResults(props: { words: Array<Word>; searchQuery: string }) {
                 ...(() => {
                   const hanjaChars = /[\u4E00-\u9FFF]/;
                   const hasHanjaInHangul = hanjaChars.test(word.hangul);
-                  const displayHanja = word.hanja ?? (hasHanjaInHangul ? word.hangul : null);
-                  const displayHangul = word.hanja ? word.hangul : (hasHanjaInHangul ? "" : word.hangul);
-                  return [displayHanja, displayHangul, word.english];
+                  const displayHanja = word.isJapanese
+                    ? word.hanja
+                    : word.hanja ?? (hasHanjaInHangul ? word.hangul : null);
+                  const displayHangul = word.isJapanese
+                    ? ""
+                    : word.hanja
+                      ? word.hangul
+                      : hasHanjaInHangul
+                        ? ""
+                        : word.hangul;
+                  return [displayHanja, displayHangul, word.reading ?? "", word.english];
                 })(),
-                <Link to={`/card/${word.hanjaHangul}`}> card </Link>,
-                <button
-                  onClick={() => {
-                    addCardToDeck(deckName, word.hanja, word.hangul);
-                  }}
-                >
-                  +
-                </button>,
+                ...(word.isJapanese
+                  ? [<span key="jp-card">-</span>, <span key="jp-plus">-</span>]
+                  : [
+                      <Link key="card" to={`/card/${word.hanjaHangul}`}>
+                        {" "}
+                        card{" "}
+                      </Link>,
+                      <button
+                        key="plus"
+                        onClick={() => {
+                          addCardToDeck(deckName, word.hanja, word.hangul);
+                        }}
+                      >
+                        +
+                      </button>,
+                    ]),
               ].map((col: any, i: any) => (
                 <td key={i}>{col}</td>
               ))}
@@ -85,6 +101,7 @@ function SearchResults(props: { words: Array<Word>; searchQuery: string }) {
                 }}
               />
             </td>
+            <td>-</td>
             <td>
               <input
                 size={3}

@@ -29,6 +29,7 @@ import {
   getJapaneseWordListSource,
   loadJapaneseWordListSeed,
 } from "./japaneseWordListSource.js";
+import { KANJI_VARIANT_PAIRS } from "./kanjiVariantMap.js";
 
 export const loadTable = async (
   schema: any,
@@ -39,9 +40,15 @@ export const loadTable = async (
   if (selectFromHanjasResult.error) {
     let seedResult = await queryDictionary(schema);
     console.log(seedResult);
+    if (seedResult.error) {
+      throw new Error(`Schema seeding failed: ${seedResult.error}`);
+    }
     for (const dataSource of dataSources) {
       seedResult = await queryDictionary(dataSource);
       console.log(seedResult);
+      if (seedResult.error) {
+        throw new Error(`Data seeding failed: ${seedResult.error}`);
+      }
     }
   } else {
     console.log("no need to seed");
@@ -55,7 +62,15 @@ export const loadTable = async (
   }
 };
 
-const wordRelevanceSort = (a: Word, b: Word) => {
+export const wordRelevanceSort = (a: Word, b: Word) => {
+  // Japanese words: higher priority (more common) first. Korean words leave
+  // priority undefined, so this branch only applies when both are Japanese.
+  if (a.isJapanese && b.isJapanese) {
+    const priorityDiff = (b.priority ?? 0) - (a.priority ?? 0);
+    if (priorityDiff !== 0) {
+      return priorityDiff;
+    }
+  }
   if (a.hanja === null && b.hanja !== null) {
     return 1;
   }
@@ -91,6 +106,21 @@ export const initializeAndSeedDictionary = async () => {
   );
 
   console.log("Seeding Japanese words.");
+  // Migration: databases created before `priority` existed hold a 4-column
+  // `japanese_word_list`. The table is fully regenerable from the committed
+  // seed, so drop it and let loadTable re-seed with the current schema.
+  const japaneseTableInfo = await queryDictionary(
+    "PRAGMA table_info(japanese_word_list);"
+  );
+  const japaneseTableRows: Array<Array<any>> = japaneseTableInfo.values ?? [];
+  const japaneseTableExists = japaneseTableRows.length > 0;
+  const hasPriorityColumn = japaneseTableRows.some((row) => row[1] === "priority");
+  if (japaneseTableExists && !hasPriorityColumn) {
+    console.log(
+      "Migrating japanese_word_list: dropping pre-priority table to re-seed."
+    );
+    await queryDictionary("DROP TABLE IF EXISTS japanese_word_list;");
+  }
   const japaneseWordListSource = getJapaneseWordListSource();
   console.log(`Seeding japanese_word_list from ${japaneseWordListSource}.`);
   const selectedJapaneseWordList =
@@ -113,6 +143,24 @@ export const initializeAndSeedDictionary = async () => {
   console.log("Done seeding all.");
 };
 
+/**
+ * Drops and re-seeds only the `japanese_word_list` table from the currently
+ * selected source (see japaneseWordListSource.ts). Used by the DB browser
+ * after the user switches Japanese word-list source; `loadTable` skips
+ * seeding when the table already exists, so the DROP must happen first.
+ */
+export const reseedJapaneseWordList = async () => {
+  await queryDictionary("DROP TABLE IF EXISTS japanese_word_list;");
+  const source = getJapaneseWordListSource();
+  console.log(`Reseeding japanese_word_list from ${source}.`);
+  const seed = await loadJapaneseWordListSeed(source);
+  await loadTable(
+    japaneseWordListSchema,
+    [seed],
+    "SELECT * FROM japanese_word_list LIMIT 1;"
+  );
+};
+
 function assertCharacter(maybeCharacter: string) {
   if (maybeCharacter.length != 1) {
     throw new Error("Is not a character");
@@ -123,8 +171,22 @@ export class Word {
   constructor(
     readonly hanja: string | null,
     readonly hangul: string,
-    readonly english: string
+    readonly english: string,
+    readonly reading?: string,
+    readonly priority?: number
   ) {}
+
+  /**
+   * Japanese words carry their kana reading in `reading` (and repeat it in
+   * `hangul` so the shared sorting/aggregation code keeps working); Korean
+   * words leave `reading` undefined.
+   *
+   * `priority` is a commonness score (higher = more common) used to rank
+   * Japanese search results; Korean words leave it undefined.
+   */
+  public get isJapanese(): boolean {
+    return this.reading !== undefined;
+  }
 
   public get hanjaHangul() {
     if (this.hanja !== null) {
@@ -135,13 +197,26 @@ export class Word {
   }
 }
 
-const unpackWordsFromQuery = (queryResult: QueryResponse) => {
+const unpackWordValues = (
+  values: Array<any>,
+  makeWord: (
+    hanja: string | null,
+    script: string,
+    english: string,
+    priority?: number
+  ) => Word
+): Array<Word> => {
   const words: Array<Word> = [];
   const wordsMap: Map<string, Map<string, Set<string>>> = new Map();
-  for (const res of queryResult.values) {
+  // Tracks the highest priority per (hanja, script) pair so Japanese search
+  // results can be ranked by commonness. Korean rows have no priority column
+  // and simply leave it undefined.
+  const priorityMap: Map<string, Map<string, number>> = new Map();
+  for (const res of values) {
     const hanja = res[0];
     const hangul = res[1];
     const english = res[2];
+    const priority = res.length > 3 ? res[3] : undefined;
     let hangulMap: Map<string, Set<string>> = new Map();
     if (wordsMap.has(hanja)) {
       hangulMap = wordsMap.get(hanja)!;
@@ -153,6 +228,17 @@ const unpackWordsFromQuery = (queryResult: QueryResponse) => {
     englishSet.add(english);
     hangulMap.set(hangul, englishSet);
     wordsMap.set(hanja, hangulMap);
+    if (priority !== undefined && priority !== null) {
+      let hangulPriorityMap: Map<string, number> = new Map();
+      if (priorityMap.has(hanja)) {
+        hangulPriorityMap = priorityMap.get(hanja)!;
+      }
+      hangulPriorityMap.set(
+        hangul,
+        Math.max(hangulPriorityMap.get(hangul) ?? 0, priority)
+      );
+      priorityMap.set(hanja, hangulPriorityMap);
+    }
   }
   for (const [hanja, hangulMap] of wordsMap) {
     for (const [hangul, englishList] of hangulMap) {
@@ -165,11 +251,26 @@ const unpackWordsFromQuery = (queryResult: QueryResponse) => {
           englishString += ", ";
         }
       }
-      words.push(new Word(hanja, hangul, englishString));
+      const priority = priorityMap.get(hanja)?.get(hangul);
+      words.push(
+        priority === undefined
+          ? makeWord(hanja, hangul, englishString)
+          : makeWord(hanja, hangul, englishString, priority)
+      );
     }
   }
   return words;
 };
+
+const unpackWordsFromQuery = (queryResult: QueryResponse) =>
+  unpackWordValues(queryResult.values, (hanja, hangul, english) =>
+    new Word(hanja, hangul, english)
+  );
+
+export const unpackJapaneseWordsFromQuery = (queryResult: QueryResponse) =>
+  unpackWordValues(queryResult.values, (hanja, reading, english, priority) =>
+    new Word(hanja, reading, english, reading, priority)
+  );
 
 export class Deck {
   constructor(readonly name: string) {}
@@ -362,16 +463,96 @@ export async function searchForCardWithEnglish(
   return unpackWordsFromQuery(results);
 }
 
-const kanjiToHanjaMap: Record<string, string> = {
-  "厳": "嚴",
-  // Add more mappings as needed
-};
+export async function searchJapaneseWordWithHanja(
+  searchQuery: string
+): Promise<Array<Word>> {
+  const query = `
+  SELECT hanja, reading, english, priority
+  FROM japanese_word_list
+  WHERE hanja LIKE '%${searchQuery}%'`;
+  const results = await queryDictionary(query);
+  return unpackJapaneseWordsFromQuery(results);
+}
 
-function mapKanjiToHanja(query: string): string {
-  return query
-    .split("")
-    .map((ch) => kanjiToHanjaMap[ch] ?? ch)
+export async function searchJapaneseWordWithReading(
+  searchQuery: string
+): Promise<Array<Word>> {
+  const query = `
+  SELECT hanja, reading, english, priority
+  FROM japanese_word_list
+  WHERE reading LIKE '%${searchQuery}%'`;
+  const results = await queryDictionary(query);
+  return unpackJapaneseWordsFromQuery(results);
+}
+
+export async function searchJapaneseWordWithEnglish(
+  searchQuery: string
+): Promise<Array<Word>> {
+  const query = `
+  SELECT hanja, reading, english, priority
+  FROM japanese_word_list
+  WHERE english LIKE '%${searchQuery}%'`;
+  const results = await queryDictionary(query);
+  return unpackJapaneseWordsFromQuery(results);
+}
+
+/**
+ * Bidirectional lookup built from the generated OpenCC pairs in
+ * kanjiVariantMap.ts: Japanese shinjitai (e.g. 国) ↔ traditional hanja
+ * (e.g. 國). Registering both directions lets a query written in either
+ * script match rows stored in the other — the Korean seed uses traditional
+ * forms (韓國) while Japanese vocabulary uses shinjitai (韓国).
+ *
+ * No character is both a shinjitai key and a traditional value, so the two
+ * directions never collide. A few shinjitai characters have more than one
+ * traditional variant (e.g. 叙 maps to both 敍 and 敘); for those the map
+ * keeps a single variant, which is a deliberate, minor recall tradeoff —
+ * the reverse direction (traditional → shinjitai) stays exact because each
+ * traditional form is its own key.
+ */
+const kanjiVariantMap = new Map<string, string>();
+for (const [shinjitai, traditional] of KANJI_VARIANT_PAIRS) {
+  kanjiVariantMap.set(shinjitai, traditional);
+  kanjiVariantMap.set(traditional, shinjitai);
+}
+
+/**
+ * Rewrites every character of `query` to its script variant (shinjitai ↔
+ * traditional), leaving unmapped characters untouched. Pure, so it is
+ * exported for tests.
+ */
+export function mapKanjiVariants(query: string): string {
+  return Array.from(query)
+    .map((ch) => kanjiVariantMap.get(ch) ?? ch)
     .join("");
+}
+
+// Hangul Jamo, Compatibility Jamo, and Syllables. The single broad range
+// (U+3131-U+D79D) used previously also spanned the CJK Unified Ideographs
+// block, so any kanji query was misread as Hangul; these explicit ranges
+// match only genuine Hangul. SearchView uses the same ranges to classify a
+// query when pre-filling the add-word form.
+const HANGUL_RE = /[\u1100-\u11FF\u3130-\u318F\uAC00-\uD7A3]/u;
+
+export const containsHangul = (query: string): boolean =>
+  HANGUL_RE.test(query);
+
+/**
+ * Resolves a whole Hangul word to its candidate Hanja via exact-hangul
+ * `word_list` rows. A Hangul syllable is ambiguous on its own (한 maps to
+ * dozens of codepoints), so whole-word resolution is the reliable path; the
+ * result lets the Japanese kanji search match e.g. 한국 → 韓國 → 韓国.
+ */
+export async function expandHangulToHanja(
+  query: string
+): Promise<Array<string>> {
+  const escaped = query.replace(/'/g, "''");
+  const sql = `SELECT DISTINCT hanja FROM word_list WHERE hangul = '${escaped}' AND hanja IS NOT NULL LIMIT 25`;
+  const result = await queryDictionary(sql);
+  if (result.error) {
+    return [];
+  }
+  return result.values.map((row) => row[0]);
 }
 
 export async function fuzzySearch(searchQuery: string): Promise<Array<Word>> {
@@ -384,12 +565,37 @@ export async function fuzzySearch(searchQuery: string): Promise<Array<Word>> {
   words = words.concat(await searchForCardWithHanja(searchQuery));
   words = words.concat(await searchForCardWithHangul(searchQuery));
   words = words.concat(await searchForCardWithEnglish(searchQuery));
-  const mappedQuery = mapKanjiToHanja(searchQuery);
+  // Japanese words match on kanji (hanja column) and kana (reading column);
+  // hangul queries simply never match Japanese rows, which have no hangul.
+  words = words.concat(await searchJapaneseWordWithHanja(searchQuery));
+  words = words.concat(await searchJapaneseWordWithReading(searchQuery));
+  words = words.concat(await searchJapaneseWordWithEnglish(searchQuery));
+  const mappedQuery = mapKanjiVariants(searchQuery);
   if (mappedQuery !== searchQuery) {
-    // Additionally search using the Hanja-mapped query to capture Kanji→Hanja variant matches.
+    // Additionally search using the variant-mapped query so that e.g. a
+    // traditional-form query (韓國) also reaches shinjitai rows (韓国).
     words = words.concat(await searchForCardWithHanja(mappedQuery));
     words = words.concat(await searchForCardWithHangul(mappedQuery));
     words = words.concat(await searchForCardWithEnglish(mappedQuery));
+    words = words.concat(await searchJapaneseWordWithHanja(mappedQuery));
+    words = words.concat(await searchJapaneseWordWithReading(mappedQuery));
+    words = words.concat(await searchJapaneseWordWithEnglish(mappedQuery));
+  }
+  if (containsHangul(searchQuery)) {
+    // Hangul queries never match Japanese rows directly (they store kana,
+    // not hangul), so resolve the whole word to its Hanja via word_list and
+    // search Japanese rows with the Hanja and its script variant:
+    // 한국 → 韓國 → 韓国.
+    const hanjaCandidates = await expandHangulToHanja(searchQuery);
+    const alreadySearched = new Set<string>();
+    for (const hanja of hanjaCandidates) {
+      for (const variant of [hanja, mapKanjiVariants(hanja)]) {
+        if (variant !== searchQuery && !alreadySearched.has(variant)) {
+          alreadySearched.add(variant);
+          words = words.concat(await searchJapaneseWordWithHanja(variant));
+        }
+      }
+    }
   }
   words.sort(wordRelevanceSort);
   return words;
