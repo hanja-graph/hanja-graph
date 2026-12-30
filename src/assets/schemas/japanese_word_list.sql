@@ -4,6 +4,7 @@ CREATE TABLE `japanese_word_list` (
   `english` text NOT NULL,
   `word_type` text NOT NULL,
   `priority` integer,
-  PRIMARY KEY (hanja, reading, english),
-  CONSTRAINT UC_HanjaReading UNIQUE (hanja,reading)
+  `source` text NOT NULL,
+  PRIMARY KEY (source, hanja, reading, english),
+  CONSTRAINT UC_HanjaReading UNIQUE (source, hanja, reading)
 );

@@ -5,15 +5,7 @@ import {
   importDatabase,
   QueryResponse,
 } from "../db/CardDatabase.js";
-import {
-  initializeAndSeedDictionary,
-  reseedJapaneseWordList,
-} from "../data/CardDataProvider";
-import {
-  getJapaneseWordListSource,
-  setJapaneseWordListSource,
-  JapaneseWordListSource,
-} from "../data/japaneseWordListSource";
+import { initializeAndSeedDictionary } from "../data/CardDataProvider";
 import { Component } from "react";
 
 class ReplProps {}
@@ -22,9 +14,7 @@ class ReplState {
   constructor(
     readonly results: QueryResponse | undefined = undefined,
     readonly error: string | undefined = undefined,
-    readonly query: string = "",
-    readonly japaneseWordListSource: JapaneseWordListSource =
-      getJapaneseWordListSource()
+    readonly query: string = ""
   ) {}
 }
 
@@ -122,18 +112,6 @@ export default class DbBrowser extends Component<ReplProps, ReplState> {
     await initializeAndSeedDictionary();
   }
 
-  async changeJapaneseWordListSource(
-    e: React.ChangeEvent<HTMLSelectElement>
-  ) {
-    const source = e.target.value as JapaneseWordListSource;
-    setJapaneseWordListSource(source);
-    // Re-seed immediately so the switch takes effect without a manual reset;
-    // reseedJapaneseWordList drops the table first because loadTable would
-    // otherwise skip seeding an existing table.
-    await reseedJapaneseWordList();
-    this.setState({ ...this.state, japaneseWordListSource: source });
-  }
-
   render() {
     return (
       <div>
@@ -144,18 +122,6 @@ export default class DbBrowser extends Component<ReplProps, ReplState> {
           <button onClick={this.importDatabase.bind(this)}>Import</button>
           <input id="fileItem" type="file"></input>
           <button onClick={this.clearDatabase.bind(this)}>Reset DB</button>
-          <div>
-            <label>
-              Japanese word list:{" "}
-              <select
-                value={this.state.japaneseWordListSource}
-                onChange={this.changeJapaneseWordListSource.bind(this)}
-              >
-                <option value="openjlpt">OpenJLPT (default, ~7.8k words)</option>
-                <option value="jmdict">JMdict (comprehensive, ~335k words)</option>
-              </select>
-            </label>
-          </div>
         </div>
         <textarea
           id="queryBox"

@@ -1,73 +1,63 @@
 /**
- * Selects which word-list dataset seeds the app's `word_list` table.
+ * Korean word_list seed sources. All of them are loaded into the same
+ * `word_list` table at once; the table's `source` column records which
+ * dictionary a row came from, and queries order the results by source
+ * priority (see CardDataProvider.ts).
  *
- * Two datasets are available:
- *  - `kengdic`: the original Kengdic word list.
- *  - `krdict`: the 한국어기초사전 (National Institute of Korean Language)
- *    word list, which carries hanja + hangul + English glosses and is the
- *    default because its hanja/hangul pairings are more accurate.
+ * Priority (most curated first):
+ *   krdict      — curated Korean dictionary (CC BY-SA 2.0 KR)
+ *   kengdic     — Korean-English dictionary, includes native-word rows
+ *   bravender   — Bravender's kanji→word list
+ *   wiktionary  — Wiktionary-derived glosses (multiple per word)
  *
- * The selection is persisted in localStorage so it survives reloads. Because
- * the seed SQL is large, only the selected dataset is loaded (via a lazy
- * `import.meta.glob`), so the other one is never bundled into the app.
+ * The raw SQL files are imported with `?raw` via a glob so the seeds are
+ * bundled exactly as committed; the import map is keyed by source name.
  */
 
-export type WordListSource = "krdict" | "kengdic";
-
-const STORAGE_KEY = "hanja-graph:word-list-source";
-
-const DEFAULT_SOURCE: WordListSource = "krdict";
-
-const isWordListSource = (value: unknown): value is WordListSource =>
-  value === "krdict" || value === "kengdic";
-
-export const getWordListSource = (): WordListSource => {
-  try {
-    const stored = localStorage.getItem(STORAGE_KEY);
-    if (isWordListSource(stored)) {
-      return stored;
-    }
-  } catch {
-    // localStorage can be unavailable (private mode, tests); fall back.
-  }
-  return DEFAULT_SOURCE;
-};
-
-export const setWordListSource = (source: WordListSource): void => {
-  try {
-    localStorage.setItem(STORAGE_KEY, source);
-  } catch {
-    // Persistence failures are non-fatal; the default still applies.
-  }
-};
+const wordListSeedModules = import.meta.glob("../assets/sources/*/word_list.sql", {
+  query: "?raw",
+  import: "default",
+  eager: true,
+}) as Record<string, string>;
 
 /**
- * Lazily load the raw SQL seed for the given source.
- *
- * The glob is compiled by Vite at build time; only the module for the source
- * that is actually requested is fetched at runtime. The pattern is limited to
- * the selectable sources (not `*`) so that other word_list.sql files — e.g.
- * the always-seeded bravender list, which is imported statically elsewhere —
- * are not pulled into the lazy bundle.
+ * Source names in priority order (most curated first). Derived from the
+ * committed seed files, minus any future sources that should sort last.
  */
-const seedModules = import.meta.glob<string>(
-  "../assets/sources/{kengdic,krdict}/word_list.sql",
-  {
-    query: "?raw",
-    import: "default",
-  }
-);
+export const WORD_LIST_SOURCES: ReadonlyArray<string> = [
+  "krdict",
+  "kengdic",
+  "bravender",
+  "wiktionary",
+];
 
-export const loadWordListSeed = async (
-  source: WordListSource
-): Promise<string> => {
-  const suffix = `/${source}/word_list.sql`;
-  const key = Object.keys(seedModules).find((k) => k.endsWith(suffix));
-  if (key === undefined) {
-    throw new Error(
-      `No word_list seed is registered for source "${source}".`
-    );
-  }
-  const loader = seedModules[key];
-  return loader();
-};
+/**
+ * CASE expression fragment mapping the `source` column to a sort rank in
+ * priority order, so an ORDER BY on it sorts krdict rows first. Sources
+ * outside the list sort last.
+ */
+export const WORD_LIST_SOURCE_RANK_SQL = `CASE source
+  ${WORD_LIST_SOURCES.map(
+    (source, rank) => `WHEN '${source}' THEN ${rank}`
+  ).join("\n  ")}
+  ELSE 999 END`;
+
+/**
+ * All Korean word_list seeds in priority order, ready to hand to
+ * `loadTable` for seeding. Each seed carries its source name so callers
+ * can attribute rows to the dictionary they came from.
+ */
+export interface WordListSeed {
+  readonly source: string;
+  readonly sql: string;
+}
+
+export const getWordListSeeds = (): Array<WordListSeed> =>
+  WORD_LIST_SOURCES.map((source) => {
+    const path = `../assets/sources/${source}/word_list.sql`;
+    const sql = wordListSeedModules[path];
+    if (sql === undefined) {
+      throw new Error(`Missing word_list seed for source: ${source}`);
+    }
+    return { source, sql };
+  });

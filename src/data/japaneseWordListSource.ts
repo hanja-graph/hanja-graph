@@ -1,76 +1,61 @@
 /**
- * Selects which Japanese word-list dataset seeds the app's
- * `japanese_word_list` table.
+ * Japanese japanese_word_list seed sources. All of them are loaded into the
+ * same `japanese_word_list` table at once; the table's `source` column
+ * records which dictionary a row came from, and queries order the results by
+ * source priority (see CardDataProvider.ts).
  *
- * Two datasets are available:
- *  - `openjlpt`: the OpenJLPT vocabulary list (JLPT N5–N1, ~7.8k words),
- *    the default because it is compact and curated per JLPT level.
- *  - `jmdict`: the full JMdict/EDRDG dictionary (~335k words), a
- *    comprehensive optional source. Each row also carries a `priority`
- *    commonness score so search results rank common words first.
+ * Priority (most curated first):
+ *   jmdict    — the full JMdict dictionary (large, with frequency markers)
+ *   openjlpt  — a curated JLPT word list
  *
- * The selection is persisted in localStorage so it survives reloads. Because
- * the seed SQL is large, only the selected dataset is loaded (via a lazy
- * `import.meta.glob`), so the other one is never bundled into the app.
+ * The raw SQL files are imported with `?raw` via a glob so the seeds are
+ * bundled exactly as committed; the import map is keyed by source name.
  */
 
-export type JapaneseWordListSource = "openjlpt" | "jmdict";
-
-const STORAGE_KEY = "hanja-graph:japanese-word-list-source";
-
-const DEFAULT_SOURCE: JapaneseWordListSource = "openjlpt";
-
-const isJapaneseWordListSource = (
-  value: unknown
-): value is JapaneseWordListSource =>
-  value === "openjlpt" || value === "jmdict";
-
-export const getJapaneseWordListSource = (): JapaneseWordListSource => {
-  try {
-    const stored = localStorage.getItem(STORAGE_KEY);
-    if (isJapaneseWordListSource(stored)) {
-      return stored;
-    }
-  } catch {
-    // localStorage can be unavailable (private mode, tests); fall back.
-  }
-  return DEFAULT_SOURCE;
-};
-
-export const setJapaneseWordListSource = (
-  source: JapaneseWordListSource
-): void => {
-  try {
-    localStorage.setItem(STORAGE_KEY, source);
-  } catch {
-    // Persistence failures are non-fatal; the default still applies.
-  }
-};
-
-/**
- * Lazily load the raw SQL seed for the given source.
- *
- * The glob is compiled by Vite at build time; only the module for the source
- * that is actually requested is fetched at runtime.
- */
-const seedModules = import.meta.glob<string>(
-  "../assets/sources/{openjlpt,jmdict}/japanese_word_list.sql",
+const japaneseWordListSeedModules = import.meta.glob(
+  "../assets/sources/*/japanese_word_list.sql",
   {
     query: "?raw",
     import: "default",
+    eager: true,
   }
-);
+) as Record<string, string>;
 
-export const loadJapaneseWordListSeed = async (
-  source: JapaneseWordListSource
-): Promise<string> => {
-  const suffix = `/${source}/japanese_word_list.sql`;
-  const key = Object.keys(seedModules).find((k) => k.endsWith(suffix));
-  if (key === undefined) {
-    throw new Error(
-      `No japanese_word_list seed is registered for source "${source}".`
-    );
-  }
-  const loader = seedModules[key];
-  return loader();
-};
+/**
+ * Source names in priority order (most curated first).
+ */
+export const JAPANESE_WORD_LIST_SOURCES: ReadonlyArray<string> = [
+  "jmdict",
+  "openjlpt",
+];
+
+/**
+ * CASE expression fragment mapping the `source` column to a sort rank in
+ * priority order, so an ORDER BY on it sorts jmdict rows first. Sources
+ * outside the list sort last.
+ */
+export const JAPANESE_WORD_LIST_SOURCE_RANK_SQL = `CASE source
+  ${JAPANESE_WORD_LIST_SOURCES.map(
+    (source, rank) => `WHEN '${source}' THEN ${rank}`
+  ).join("\n  ")}
+  ELSE 999 END`;
+
+/**
+ * All Japanese japanese_word_list seeds in priority order, ready to hand to
+ * `loadTable` for seeding. Each seed carries its source name so callers
+ * can attribute rows to the dictionary they came from.
+ */
+export interface JapaneseWordListSeed {
+  readonly source: string;
+  readonly sql: string;
+}
+
+export const getJapaneseWordListSeeds = (): Array<JapaneseWordListSeed> =>
+  JAPANESE_WORD_LIST_SOURCES.map((source) => {
+    const path = `../assets/sources/${source}/japanese_word_list.sql`;
+    const sql = japaneseWordListSeedModules[path];
+    if (sql === undefined) {
+      throw new Error(`Missing japanese_word_list seed for source: ${source}`);
+    }
+    return { source, sql };
+  });

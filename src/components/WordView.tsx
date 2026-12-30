@@ -127,10 +127,19 @@ export default function WordView(props: WordViewProps) {
             <td>{word.isJapanese ? "reading (kana)" : "hangul"}</td>
             <td>{reading}</td>
           </tr>
-          <tr>
-            <td>english</td>
-            <td>{word.english}</td>
-          </tr>
+          {word.glosses !== undefined && word.glosses.length > 0 ? (
+            word.glosses.map((gloss, i) => (
+              <tr key={i}>
+                <td>english ({gloss.source})</td>
+                <td>{gloss.english}</td>
+              </tr>
+            ))
+          ) : (
+            <tr>
+              <td>english</td>
+              <td>{word.english}</td>
+            </tr>
+          )}
           {word.priority !== undefined && (
             <tr>
               <td>priority</td>

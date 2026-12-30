@@ -9,7 +9,6 @@ import radicalsSchema from "../assets//schemas/radicals.sql?raw";
 import tagsSchema from "../assets//schemas/tags.sql?raw";
 import reviewsSchema from "../assets//schemas/reviews.sql?raw";
 
-import wordListData from "../assets//sources/bravender/word_list.sql?raw";
 import hanjaReadingsData from "../assets//sources/unihan/hanja_readings.sql?raw";
 
 
@@ -24,10 +23,15 @@ import reviewsData from "../assets//sources/john/reviews.sql?raw";
 
 
 
-import { getWordListSource, loadWordListSeed } from "./wordListSource.js";
 import {
-  getJapaneseWordListSource,
-  loadJapaneseWordListSeed,
+  getWordListSeeds,
+  WORD_LIST_SOURCES,
+  WORD_LIST_SOURCE_RANK_SQL,
+} from "./wordListSource.js";
+import {
+  getJapaneseWordListSeeds,
+  JAPANESE_WORD_LIST_SOURCES,
+  JAPANESE_WORD_LIST_SOURCE_RANK_SQL,
 } from "./japaneseWordListSource.js";
 import { KANJI_VARIANT_PAIRS } from "./kanjiVariantMap.js";
 
@@ -62,7 +66,25 @@ export const loadTable = async (
   }
 };
 
+/**
+ * Sort rank of a source name within its dictionary family (0 = most
+ * curated). Unknown sources sort last so they never crowd out curated
+ * glosses.
+ */
+const sourceRankIn = (
+  sources: ReadonlyArray<string>,
+  source: string
+): number => {
+  const index = sources.indexOf(source);
+  return index === -1 ? 999 : index;
+};
+
 export const wordRelevanceSort = (a: Word, b: Word) => {
+  // Most-curated source first; equal ranks fall through to the rules below.
+  const rankDiff = a.sourceRank - b.sourceRank;
+  if (rankDiff !== 0) {
+    return rankDiff;
+  }
   // Japanese words: higher priority (more common) first. Korean words leave
   // priority undefined, so this branch only applies when both are Japanese.
   if (a.isJapanese && b.isJapanese) {
@@ -96,38 +118,64 @@ export const initializeAndSeedDictionary = async () => {
     "SELECT * FROM hanja_readings LIMIT 1;"
   );
   console.log("Seeding hanja words.");
-  const wordListSource = getWordListSource();
-  console.log(`Seeding word_list from ${wordListSource}.`);
-  const selectedWordList = await loadWordListSeed(wordListSource);
+  // Migration: databases created before the `source` column existed hold a
+  // schema without it. The table is fully regenerable from the committed
+  // seeds, so drop it and let loadTable re-seed with the current schema.
+  const wordListTableInfo = await queryDictionary(
+    "PRAGMA table_info(word_list);"
+  );
+  const wordListTableRows: Array<Array<any>> = wordListTableInfo.values ?? [];
+  const wordListTableExists = wordListTableRows.length > 0;
+  const wordListHasSource = wordListTableRows.some(
+    (row) => row[1] === "source"
+  );
+  if (wordListTableExists && !wordListHasSource) {
+    console.log(
+      "Migrating word_list: dropping pre-source table to re-seed all sources."
+    );
+    await queryDictionary("DROP TABLE IF EXISTS word_list;");
+  }
+  const wordListSeeds = await getWordListSeeds();
+  console.log(
+    `Seeding word_list from ${wordListSeeds.map((s) => s.source).join(", ")}.`
+  );
   await loadTable(
     wordListScheme,
-    [wordListData, selectedWordList],
+    wordListSeeds.map((seed) => seed.sql),
     "SELECT * FROM word_list LIMIT 1;"
   );
 
   console.log("Seeding Japanese words.");
-  // Migration: databases created before `priority` existed hold a 4-column
-  // `japanese_word_list`. The table is fully regenerable from the committed
-  // seed, so drop it and let loadTable re-seed with the current schema.
+  // Migration: databases created before `priority`/`source` existed hold an
+  // older `japanese_word_list`. The table is fully regenerable from the
+  // committed seeds, so drop it and let loadTable re-seed with the current
+  // schema.
   const japaneseTableInfo = await queryDictionary(
     "PRAGMA table_info(japanese_word_list);"
   );
   const japaneseTableRows: Array<Array<any>> = japaneseTableInfo.values ?? [];
   const japaneseTableExists = japaneseTableRows.length > 0;
-  const hasPriorityColumn = japaneseTableRows.some((row) => row[1] === "priority");
-  if (japaneseTableExists && !hasPriorityColumn) {
+  const hasPriorityColumn = japaneseTableRows.some(
+    (row) => row[1] === "priority"
+  );
+  const hasSourceColumn = japaneseTableRows.some(
+    (row) => row[1] === "source"
+  );
+  if (japaneseTableExists && (!hasPriorityColumn || !hasSourceColumn)) {
     console.log(
-      "Migrating japanese_word_list: dropping pre-priority table to re-seed."
+      "Migrating japanese_word_list: dropping pre-source table to re-seed all sources."
     );
     await queryDictionary("DROP TABLE IF EXISTS japanese_word_list;");
   }
-  const japaneseWordListSource = getJapaneseWordListSource();
-  console.log(`Seeding japanese_word_list from ${japaneseWordListSource}.`);
-  const selectedJapaneseWordList =
-    await loadJapaneseWordListSeed(japaneseWordListSource);
+  const japaneseWordListSeeds = await getJapaneseWordListSeeds();
+  console.log(
+    `Seeding japanese_word_list from ${japaneseWordListSeeds
+      .map((s) => s.source)
+      .join(", ")}.`
+  );
   await loadTable(
     japaneseWordListSchema,
-    [selectedJapaneseWordList],
+    japaneseWordListSeeds.map((seed) => seed.sql),
     "SELECT * FROM japanese_word_list LIMIT 1;"
   );
 
@@ -143,28 +191,20 @@ export const initializeAndSeedDictionary = async () => {
   console.log("Done seeding all.");
 };
 
-/**
- * Drops and re-seeds only the `japanese_word_list` table from the currently
- * selected source (see japaneseWordListSource.ts). Used by the DB browser
- * after the user switches Japanese word-list source; `loadTable` skips
- * seeding when the table already exists, so the DROP must happen first.
- */
-export const reseedJapaneseWordList = async () => {
-  await queryDictionary("DROP TABLE IF EXISTS japanese_word_list;");
-  const source = getJapaneseWordListSource();
-  console.log(`Reseeding japanese_word_list from ${source}.`);
-  const seed = await loadJapaneseWordListSeed(source);
-  await loadTable(
-    japaneseWordListSchema,
-    [seed],
-    "SELECT * FROM japanese_word_list LIMIT 1;"
-  );
-};
-
 function assertCharacter(maybeCharacter: string) {
   if (maybeCharacter.length != 1) {
     throw new Error("Is not a character");
   }
+}
+
+/**
+ * One dictionary's gloss for a word. A word that appears in several sources
+ * carries one gloss per source; `Word.glosses` lists them in source-priority
+ * order (most curated first).
+ */
+export interface WordGloss {
+  readonly source: string;
+  readonly english: string;
 }
 
 export class Word {
@@ -173,7 +213,9 @@ export class Word {
     readonly hangul: string,
     readonly english: string,
     readonly reading?: string,
-    readonly priority?: number
+    readonly priority?: number,
+    readonly source?: string,
+    readonly glosses?: ReadonlyArray<WordGloss>
   ) {}
 
   /**
@@ -183,6 +225,10 @@ export class Word {
    *
    * `priority` is a commonness score (higher = more common) used to rank
    * Japanese search results; Korean words leave it undefined.
+   *
+   * `source` is the dictionary the word came from (e.g. "krdict", "jmdict");
+   * words merged across sources keep the most curated one here and carry the
+   * full per-source breakdown in `glosses`.
    */
   public get isJapanese(): boolean {
     return this.reading !== undefined;
@@ -195,67 +241,160 @@ export class Word {
       return `${this.hangul}`;
     }
   }
+
+  /**
+   * Sort rank of this word's source (0 = most curated). Words with no known
+   * source, or with a source outside the known families, sort last.
+   */
+  public get sourceRank(): number {
+    if (this.source === undefined) {
+      return 999;
+    }
+    const sources = this.isJapanese
+      ? JAPANESE_WORD_LIST_SOURCES
+      : WORD_LIST_SOURCES;
+    return sourceRankIn(sources, this.source);
+  }
 }
 
+/**
+ * Fields collected for one word while unpacking query rows. `script` is the
+ * word's reading column value (hangul for Korean, kana for Japanese); the
+ * caller's `makeWord` decides how to map it onto a `Word`.
+ */
+interface UnpackedWordFields {
+  readonly hanja: string | null;
+  readonly script: string;
+  readonly english: string;
+  readonly priority?: number;
+  readonly source?: string;
+  readonly glosses?: ReadonlyArray<WordGloss>;
+}
+
+/**
+ * Index of a column by name, falling back to the positional index the
+ * queries have always used (hanja 0, script 1, english 2) when the name is
+ * absent. Priority and source have no positional fallback: a query that does
+ * not select them simply leaves them undefined.
+ */
+const columnIndex = (
+  columns: Array<string> | undefined,
+  name: string,
+  positionalFallback: number
+): number => {
+  const index = columns?.indexOf(name) ?? -1;
+  return index === -1 ? positionalFallback : index;
+};
+
+const hasColumn = (
+  columns: Array<string> | undefined,
+  name: string
+): boolean => (columns?.indexOf(name) ?? -1) !== -1;
+
 const unpackWordValues = (
-  values: Array<any>,
-  makeWord: (
-    hanja: string | null,
-    script: string,
-    english: string,
-    priority?: number
-  ) => Word
+  queryResult: QueryResponse,
+  makeWord: (fields: UnpackedWordFields) => Word,
+  sourceRank: (source: string) => number
 ): Array<Word> => {
+  const hanjaIndex = columnIndex(queryResult.columns, "hanja", 0);
+  const scriptIndex = columnIndex(queryResult.columns, "hangul", 1);
+  // Japanese rows name the reading column `reading`; Korean rows `hangul`.
+  const scriptColumnIndex = hasColumn(queryResult.columns, "hangul")
+    ? scriptIndex
+    : columnIndex(queryResult.columns, "reading", 1);
+  const englishIndex = columnIndex(queryResult.columns, "english", 2);
+  const priorityIndex = hasColumn(queryResult.columns, "priority")
+    ? queryResult.columns!.indexOf("priority")
+    : -1;
+  const sourceIndex = hasColumn(queryResult.columns, "source")
+    ? queryResult.columns!.indexOf("source")
+    : -1;
+
   const words: Array<Word> = [];
-  const wordsMap: Map<string, Map<string, Set<string>>> = new Map();
+  // hanja -> script -> source -> glosses (insertion order preserved per
+  // source). Rows without a source column collapse into the "" bucket.
+  const glossMap: Map<string, Map<string, Map<string, Set<string>>>> =
+    new Map();
   // Tracks the highest priority per (hanja, script) pair so Japanese search
   // results can be ranked by commonness. Korean rows have no priority column
   // and simply leave it undefined.
   const priorityMap: Map<string, Map<string, number>> = new Map();
-  for (const res of values) {
-    const hanja = res[0];
-    const hangul = res[1];
-    const english = res[2];
-    const priority = res.length > 3 ? res[3] : undefined;
-    let hangulMap: Map<string, Set<string>> = new Map();
-    if (wordsMap.has(hanja)) {
-      hangulMap = wordsMap.get(hanja)!;
+  for (const res of queryResult.values) {
+    const hanja = res[hanjaIndex];
+    const script = res[scriptColumnIndex];
+    const english = res[englishIndex];
+    const priority = priorityIndex === -1 ? undefined : res[priorityIndex];
+    const source = sourceIndex === -1 ? "" : res[sourceIndex];
+    let scriptMap = glossMap.get(hanja);
+    if (scriptMap === undefined) {
+      scriptMap = new Map();
+      glossMap.set(hanja, scriptMap);
     }
-    let englishSet: Set<string> = new Set();
-    if (hangulMap.has(hangul)) {
-      englishSet = hangulMap.get(hangul)!;
+    let sourceGlossMap = scriptMap.get(script);
+    if (sourceGlossMap === undefined) {
+      sourceGlossMap = new Map();
+      scriptMap.set(script, sourceGlossMap);
+    }
+    let englishSet = sourceGlossMap.get(source);
+    if (englishSet === undefined) {
+      englishSet = new Set();
+      sourceGlossMap.set(source, englishSet);
     }
     englishSet.add(english);
-    hangulMap.set(hangul, englishSet);
-    wordsMap.set(hanja, hangulMap);
     if (priority !== undefined && priority !== null) {
       let hangulPriorityMap: Map<string, number> = new Map();
       if (priorityMap.has(hanja)) {
         hangulPriorityMap = priorityMap.get(hanja)!;
       }
       hangulPriorityMap.set(
-        hangul,
-        Math.max(hangulPriorityMap.get(hangul) ?? 0, priority)
+        script,
+        Math.max(hangulPriorityMap.get(script) ?? 0, priority)
       );
       priorityMap.set(hanja, hangulPriorityMap);
     }
   }
-  for (const [hanja, hangulMap] of wordsMap) {
-    for (const [hangul, englishList] of hangulMap) {
+  for (const [hanja, scriptMap] of glossMap) {
+    for (const [script, sourceGlossMap] of scriptMap) {
+      // Order sources by dictionary priority so the aggregated gloss string
+      // reads most-curated first.
+      const sources = Array.from(sourceGlossMap.keys()).sort(
+        (a, b) => sourceRank(a) - sourceRank(b)
+      );
+      const glosses: Array<WordGloss> = [];
       let englishString = "";
-      let i = 0;
-      for (const englishDef of englishList) {
-        englishString += englishDef;
-        i++;
-        if (i < englishList.size) {
+      for (const source of sources) {
+        const glossSet = sourceGlossMap.get(source)!;
+        let glossString = "";
+        let i = 0;
+        for (const englishDef of glossSet) {
+          glossString += englishDef;
+          i++;
+          if (i < glossSet.size) {
+            glossString += ", ";
+          }
+        }
+        if (source !== "") {
+          glosses.push({ source: source, english: glossString });
+        }
+        if (englishString !== "") {
           englishString += ", ";
         }
+        englishString += glossString;
       }
-      const priority = priorityMap.get(hanja)?.get(hangul);
+      const priority = priorityMap.get(hanja)?.get(script);
+      const primarySource =
+        sourceIndex === -1 || glosses.length === 0
+          ? undefined
+          : glosses[0].source;
       words.push(
-        priority === undefined
-          ? makeWord(hanja, hangul, englishString)
-          : makeWord(hanja, hangul, englishString, priority)
+        makeWord({
+          hanja: hanja,
+          script: script,
+          english: englishString,
+          priority: priority,
+          source: primarySource,
+          glosses: glosses.length > 0 ? glosses : undefined,
+        })
       );
     }
   }
@@ -263,13 +402,19 @@ const unpackWordValues = (
 };
 
 const unpackWordsFromQuery = (queryResult: QueryResponse) =>
-  unpackWordValues(queryResult.values, (hanja, hangul, english) =>
-    new Word(hanja, hangul, english)
+  unpackWordValues(
+    queryResult,
+    ({ hanja, script, english, priority, source, glosses }) =>
+      new Word(hanja, script, english, undefined, priority, source, glosses),
+    (source) => sourceRankIn(WORD_LIST_SOURCES, source)
   );
 
 export const unpackJapaneseWordsFromQuery = (queryResult: QueryResponse) =>
-  unpackWordValues(queryResult.values, (hanja, reading, english, priority) =>
-    new Word(hanja, reading, english, reading, priority)
+  unpackWordValues(
+    queryResult,
+    ({ hanja, script, english, priority, source, glosses }) =>
+      new Word(hanja, script, english, script, priority, source, glosses),
+    (source) => sourceRankIn(JAPANESE_WORD_LIST_SOURCES, source)
   );
 
 export class Deck {
@@ -374,9 +519,10 @@ export const validateUserDataDump = (obj: any): UserDataDump => {
 };
 
 export async function getWord(hanjahangul: string): Promise<Word | undefined> {
-  const query = `SELECT hanja, hangul, english
+  const query = `SELECT hanja, hangul, english, source
     FROM word_list
-    WHERE hanja || hangul = '${hanjahangul}' OR hanja IS NULL AND hangul = '${hanjahangul}';`;
+    WHERE hanja || hangul = '${hanjahangul}' OR hanja IS NULL AND hangul = '${hanjahangul}'
+    ORDER BY ${WORD_LIST_SOURCE_RANK_SQL};`;
   const queryResult = await queryDictionary(query);
   const results = unpackWordsFromQuery(queryResult);
   return results[0];
@@ -391,9 +537,10 @@ export async function getWord(hanjahangul: string): Promise<Word | undefined> {
 export async function getJapaneseWord(
   hanjaHangul: string
 ): Promise<Word | undefined> {
-  const query = `SELECT hanja, reading, english, priority
+  const query = `SELECT hanja, reading, english, priority, source
     FROM japanese_word_list
-    WHERE hanja || reading = '${hanjaHangul}' OR hanja IS NULL AND reading = '${hanjaHangul}';`;
+    WHERE hanja || reading = '${hanjaHangul}' OR hanja IS NULL AND reading = '${hanjaHangul}'
+    ORDER BY ${JAPANESE_WORD_LIST_SOURCE_RANK_SQL};`;
   const queryResult = await queryDictionary(query);
   const results = unpackJapaneseWordsFromQuery(queryResult);
   return results[0];
@@ -469,7 +616,8 @@ export async function getSiblings(
   const hanjaQuery = `
   SELECT DISTINCT hanja, hangul
     FROM word_list
-  WHERE hanja LIKE '%${hanja}%' AND hangul != '${hangulWord}' ORDER BY length(hangul) LIMIT 10;`;
+  WHERE hanja LIKE '%${hanja}%' AND hangul != '${hangulWord}'
+  ORDER BY ${WORD_LIST_SOURCE_RANK_SQL}, length(hangul) LIMIT 10;`;
   const hanjaQueryResult = await queryDictionary(hanjaQuery);
   const siblings: Array<Word> = [];
   const siblingResults = hanjaQueryResult.values;
@@ -496,10 +644,10 @@ export async function getJapaneseSiblings(
   }
   assertCharacter(hanja);
   const query = `
-  SELECT hanja, reading, english, priority
+  SELECT hanja, reading, english, priority, source
     FROM japanese_word_list
   WHERE hanja LIKE '%${hanja}%' AND reading != '${reading}'
-  ORDER BY priority DESC, length(reading) LIMIT 30;`;
+  ORDER BY ${JAPANESE_WORD_LIST_SOURCE_RANK_SQL}, priority DESC, length(reading) LIMIT 30;`;
   const queryResult = await queryDictionary(query);
   return unpackJapaneseWordsFromQuery(queryResult);
 }
@@ -524,10 +672,10 @@ export async function getJapaneseSiblingsForCharacter(
     .map((variant) => `hanja LIKE '%${variant}%'`)
     .join(" OR ");
   const query = `
-  SELECT hanja, reading, english, priority
+  SELECT hanja, reading, english, priority, source
     FROM japanese_word_list
    WHERE ${likeClauses}
-   ORDER BY priority DESC, length(reading) LIMIT 30;`;
+   ORDER BY ${JAPANESE_WORD_LIST_SOURCE_RANK_SQL}, priority DESC, length(reading) LIMIT 30;`;
   const queryResult = await queryDictionary(query);
   return unpackJapaneseWordsFromQuery(queryResult);
 }
@@ -536,9 +684,10 @@ export async function searchForCardWithHanja(
   searchQuery: string
 ): Promise<Array<Word>> {
   const query = `
-  SELECT hanja, hangul, english
+  SELECT hanja, hangul, english, source
     FROM word_list
-  WHERE hanja LIKE '%${searchQuery}%'`;
+  WHERE hanja LIKE '%${searchQuery}%'
+  ORDER BY ${WORD_LIST_SOURCE_RANK_SQL};`;
   const results = await queryDictionary(query);
   return unpackWordsFromQuery(results);
 }
@@ -547,9 +696,10 @@ export async function searchForCardWithHangul(
   searchQuery: string
 ): Promise<Array<Word>> {
   const query = `
-  SELECT hanja, hangul, english
+  SELECT hanja, hangul, english, source
   FROM word_list 
-  WHERE hangul LIKE '%${searchQuery}%'`;
+  WHERE hangul LIKE '%${searchQuery}%'
+  ORDER BY ${WORD_LIST_SOURCE_RANK_SQL};`;
   const results = await queryDictionary(query);
   return unpackWordsFromQuery(results);
 }
@@ -558,9 +708,10 @@ export async function searchForCardWithEnglish(
   searchQuery: string
 ): Promise<Array<Word>> {
   const query = `
-  SELECT hanja, hangul, english
+  SELECT hanja, hangul, english, source
   FROM word_list 
-  WHERE english LIKE '%${searchQuery}%'`;
+  WHERE english LIKE '%${searchQuery}%'
+  ORDER BY ${WORD_LIST_SOURCE_RANK_SQL};`;
   const results = await queryDictionary(query);
   return unpackWordsFromQuery(results);
 }
@@ -569,9 +720,10 @@ export async function searchJapaneseWordWithHanja(
   searchQuery: string
 ): Promise<Array<Word>> {
   const query = `
-  SELECT hanja, reading, english, priority
+  SELECT hanja, reading, english, priority, source
   FROM japanese_word_list
-  WHERE hanja LIKE '%${searchQuery}%'`;
+  WHERE hanja LIKE '%${searchQuery}%'
+  ORDER BY ${JAPANESE_WORD_LIST_SOURCE_RANK_SQL};`;
   const results = await queryDictionary(query);
   return unpackJapaneseWordsFromQuery(results);
 }
@@ -580,9 +732,10 @@ export async function searchJapaneseWordWithReading(
   searchQuery: string
 ): Promise<Array<Word>> {
   const query = `
-  SELECT hanja, reading, english, priority
+  SELECT hanja, reading, english, priority, source
   FROM japanese_word_list
-  WHERE reading LIKE '%${searchQuery}%'`;
+  WHERE reading LIKE '%${searchQuery}%'
+  ORDER BY ${JAPANESE_WORD_LIST_SOURCE_RANK_SQL};`;
   const results = await queryDictionary(query);
   return unpackJapaneseWordsFromQuery(results);
 }
@@ -591,9 +744,10 @@ export async function searchJapaneseWordWithEnglish(
   searchQuery: string
 ): Promise<Array<Word>> {
   const query = `
-  SELECT hanja, reading, english, priority
+  SELECT hanja, reading, english, priority, source
   FROM japanese_word_list
-  WHERE english LIKE '%${searchQuery}%'`;
+  WHERE english LIKE '%${searchQuery}%'
+  ORDER BY ${JAPANESE_WORD_LIST_SOURCE_RANK_SQL};`;
   const results = await queryDictionary(query);
   return unpackJapaneseWordsFromQuery(results);
 }
@@ -824,9 +978,9 @@ export async function addWord(
     hanjaString = `'${hanja}'`;
   }
   let query = `INSERT INTO word_list
-    (hanja, hangul, english, word_type)
+    (hanja, hangul, english, word_type, source)
     VALUES
-    (${hanjaString}, '${hangul}', '${english}', 'custom') ON CONFLICT DO NOTHING;`;
+    (${hanjaString}, '${hangul}', '${english}', 'custom', 'custom') ON CONFLICT DO NOTHING;`;
   const res = await queryDictionary(query);
   if (res.error !== undefined) {
     throw new Error(res.error);
@@ -927,11 +1081,15 @@ export async function importUserDataDump(dump: UserDataDump): Promise<void> {
   let i = 0;
   let query = "BEGIN;\n";
   if (dump.extra_words.english.length > 0) {
+    // Custom words always carry source 'custom' (see addWord), so the dump
+    // format needs no source field; re-importing writes the same value.
     query +=
-      "INSERT INTO word_list(hanja, hangul, english, word_type) VALUES\n";
+      "INSERT INTO word_list(hanja, hangul, english, word_type, source) VALUES\n";
     while (i < dump.extra_words.hanja.length) {
-      query += `('${dump.extra_words.hanja}', '${dump.extra_words.hangul[i]}', '${dump.extra_words.english[i]}')`;
-      if (i + 1 < dump.reviews.hanja.length) {
+      query += `(${buildHanjaString(
+        dump.extra_words.hanja[i]
+      )}, '${dump.extra_words.hangul[i]}', '${dump.extra_words.english[i]}', 'custom', 'custom')`;
+      if (i + 1 < dump.extra_words.hanja.length) {
         query += ",\n";
       } else {
         query += "\n";
@@ -939,10 +1097,12 @@ export async function importUserDataDump(dump: UserDataDump): Promise<void> {
       i++;
     }
     query += `
-  ON CONFLICT(hanja, hangul, english) DO NOTHING;
+  ON CONFLICT(source, hanja, hangul, english) DO NOTHING;
     `;
   }
 
+  // Reset the counter: the reviews list is independent of extra_words.
+  i = 0;
   query +=
     "INSERT INTO reviews(hanja, hangul, interval, easiness_factor, last_reviewed) VALUES\n";
   while (i < dump.reviews.hanja.length) {
