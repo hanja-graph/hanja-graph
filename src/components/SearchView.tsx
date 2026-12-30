@@ -29,7 +29,7 @@ function SearchResults(props: { words: Array<Word>; searchQuery: string }) {
   }, [props.searchQuery]);
   return (
     <div>
-      <table>
+      <table className="search-table">
         <thead>
           <tr>
             {["漢字", "読", "english", "+"].map((columnName: any, i: any) => (

@@ -52,9 +52,12 @@ li { padding: 10px 0px 0px; }
 
 /* Dictionary tables on the word page: label cells are visually distinct
    from the information cells beside them — smaller, muted, right-aligned,
-   and top-aligned so multi-line values line up with their label. */
+   and top-aligned so multi-line values line up with their label. The
+   tables stretch to the full window width so long values (gloss lists,
+   definitions) use the available space instead of hugging the text. */
 .dict-table {
   border-collapse: collapse;
+  width: 100%;
 }
 .dict-table td.label {
   font-size: 0.8em;
@@ -75,6 +78,12 @@ li { padding: 10px 0px 0px; }
 .more-button {
   font-size: 0.8em;
   padding: 2px 10px;
+}
+
+/* Search results stretch to the full window width like the word-page
+   tables. */
+.search-table {
+  width: 100%;
 }
 
 buttons { 
