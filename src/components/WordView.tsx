@@ -12,6 +12,7 @@ import {
   getCrossLanguageCognate,
   Word,
 } from "../data/CardDataProvider";
+import { romajiListToKana } from "../data/romajiToKana";
 
 /**
  * Dictionary-style page for a single word. Unlike the card view (a study
@@ -255,13 +256,13 @@ export default function WordView(props: WordViewProps) {
                   {detail.info?.japaneseOn && (
                     <tr>
                       <td>japanese on-yomi</td>
-                      <td>{detail.info.japaneseOn}</td>
+                      <td>{romajiListToKana(detail.info.japaneseOn, true)}</td>
                     </tr>
                   )}
                   {detail.info?.japaneseKun && (
                     <tr>
                       <td>japanese kun-yomi</td>
-                      <td>{detail.info.japaneseKun}</td>
+                      <td>{romajiListToKana(detail.info.japaneseKun, false)}</td>
                     </tr>
                   )}
                   {detail.info?.chineseMandarin && (
