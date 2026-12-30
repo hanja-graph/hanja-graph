@@ -33,6 +33,26 @@ let poolSingleton = undefined;
 // Module workers run in strict mode, so this must be declared explicitly
 // (the old classic worker relied on an implicit global).
 let uuid;
+// The most recent engine-initialization error, if any. Kept so the init
+// message handler can distinguish a multi-tab OPFS lock contention from
+// other failures without discarding the underlying error object.
+let lastInitError = undefined;
+
+// Firefox throws a NoModificationAllowedError DOMException when a second
+// tab tries to acquire the exclusive SyncAccessHandle that another tab
+// already holds for the OPFS database file. The sqlite-wasm OPFS SAH pool
+// re-throws that raw DOMException, so detecting it by name (or message)
+// lets callers surface a clear, actionable message instead of silently
+// falling back to the much smaller KVVFS (localStorage) provider.
+const isContentionError = (error) => {
+  if (!error) return false;
+  const name = error.name || "";
+  const message = error.message ? String(error.message) : "";
+  return (
+    name === "NoModificationAllowedError" ||
+    /no modification allowed/i.test(message)
+  );
+};
 
 const initDBEngine = async function () {
   if (!sqlite3Singleton) {
@@ -59,6 +79,7 @@ const initDBEngine = async function () {
     } catch (error) {
       console.log("Error while loading OPFS");
       console.log(error);
+      lastInitError = error;
       return undefined;
     }
   }
@@ -82,9 +103,13 @@ onmessage = async function (e) {
     try {
       const dbEngine = await initDBEngine();
       if (!dbEngine) {
+        const contention = isContentionError(lastInitError);
         postMessage({
           initSucceeded: false,
-          reason: "Could not create DB engine.",
+          contention: contention,
+          reason: contention
+            ? "The OPFS database file is locked by another tab of this browser."
+            : "Could not create DB engine.",
           uuid: uuid,
         });
         return;
@@ -108,11 +133,14 @@ onmessage = async function (e) {
     } catch (error) {
       console.log("Error while initializing dictionary DB");
       console.log(error);
+      const contention = isContentionError(error);
       postMessage({
         initSucceeded: false,
-        reason:
-          "Could not create or access dictionary DB: " +
-          (error && error.message ? error.message : String(error)),
+        contention: contention,
+        reason: contention
+          ? "The OPFS database file is locked by another tab of this browser."
+          : "Could not create or access dictionary DB: " +
+            (error && error.message ? error.message : String(error)),
         uuid: uuid,
       });
     }
@@ -124,6 +152,20 @@ onmessage = async function (e) {
       );
     }
     const dbEngine = await initDBEngine();
+    if (!dbEngine) {
+      // Engine initialization failed (e.g. OPFS lock contention or another
+      // failure). Report it instead of dereferencing undefined below.
+      postMessage({
+        columns: [],
+        values: [],
+        error:
+          lastInitError && lastInitError.message
+            ? lastInitError.message
+            : "Could not create DB engine.",
+        uuid: uuid,
+      });
+      return;
+    }
     const dictionaryDB = await mountDictionaryDatabase(
       dbEngine,
       DICTIONARY_DB_FILE_NAME
@@ -165,12 +207,6 @@ onmessage = async function (e) {
         uuid: uuid,
       });
     }
-    postMessage({
-      columns: [],
-      values: [],
-      error: undefined,
-      uuid: uuid,
-    });
     return;
   } else if (e.data["type"] !== undefined && e.data["type"] == "export") {
     const dbEngine = await initDBEngine();
@@ -191,6 +227,7 @@ onmessage = async function (e) {
         reason: "No buffer provided.",
         uuid: uuid,
       });
+      return;
     }
     try {
       const dbEngine = await initDBEngine();
@@ -221,7 +258,7 @@ onmessage = async function (e) {
       console.log(error);
       postMessage({
         status: false,
-        reason: e.message,
+        reason: error && error.message ? error.message : String(error),
         uuid: uuid,
       });
     }

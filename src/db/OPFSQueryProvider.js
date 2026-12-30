@@ -28,9 +28,15 @@ export const initOPFSWorker = async () => {
     const dbWorker = createOrGetDbWorker();
     dbWorker.onmessage = function (e) {
       if (e.data["uuid"] === uuid) {
-        resolve(
-          e.data.initSucceeded !== undefined ? e.data.initSucceeded : false
-        );
+        // Resolve with structured info (not just a boolean) so the caller
+        // can distinguish multi-tab OPFS lock contention — which must not
+        // fall back to KVVFS — from other OPFS failures.
+        resolve({
+          succeeded:
+            e.data.initSucceeded !== undefined ? e.data.initSucceeded : false,
+          contention: !!e.data.contention,
+          reason: e.data.reason,
+        });
       }
     };
     dbWorker.postMessage({
@@ -85,6 +91,7 @@ const importDB = async (dbData) => {
     dbWorker.postMessage({
       type: "import",
       buffer: dbData,
+      uuid: uuid,
     });
   });
 };

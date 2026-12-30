@@ -10,14 +10,26 @@ const initializeQueryProvider = async () => {
   if (dbProviderSingleton) {
     return dbProviderSingleton;
   }
-  const opfsWorker = await initOPFSWorker();
-  if (opfsWorker) {
+  const opfsInit = await initOPFSWorker();
+  if (opfsInit.succeeded) {
     dbProviderSingleton = getOPFSQueryFunctions();
     console.log("Initialized OPFS query provider.");
     return dbProviderSingleton;
-  } else {
-    console.log("Failed to initialize OPFS query provider, trying KVVFS");
   }
+  if (opfsInit.contention) {
+    // The OPFS database file is held by an exclusive SyncAccessHandle in
+    // another tab of this browser; a second tab can never open it. Falling
+    // back to the KVVFS (localStorage) provider is pointless because it
+    // cannot hold the full dictionary database, so surface a clear,
+    // actionable error instead. dbProviderSingleton stays unset, so a
+    // later call (e.g. after the user closes the other tab and retries)
+    // will attempt OPFS again.
+    throw new Error(
+      "The card database is already open in another tab of this browser. " +
+        "Please close the other tab, then reload this page."
+    );
+  }
+  console.log("Failed to initialize OPFS query provider, trying KVVFS");
   const kvfsDatabase = await createOrGetDatabase();
   if (!kvfsDatabase) {
     throw new Error(

@@ -23,16 +23,35 @@ const debug = false;
 export default function App() {
   const [isInitialized, setIsInitialized] = useState(false);
   const [isInitializing, setIsInitializing] = useState(false);
+  const [initError, setInitError] = useState<string | undefined>(undefined);
 
   useEffect(() => {
     if (!isInitialized && !isInitializing) {
-      initializeAndSeedDictionary().then(() => {
-        setIsInitialized(true);
-      });
+      initializeAndSeedDictionary()
+        .then(() => {
+          setIsInitialized(true);
+        })
+        .catch((error) => {
+          // Surface the failure (e.g. the database being locked by another
+          // tab) instead of leaving the user on "Loading..." forever.
+          console.error("Database initialization failed:", error);
+          setInitError(
+            error && error.message ? error.message : String(error)
+          );
+        });
     }
     setIsInitializing(true);
   });
   if (!isInitialized) {
+    if (initError) {
+      return (
+        <div>
+          <p>The card database could not be initialized:</p>
+          <p>{initError}</p>
+          <button onClick={() => window.location.reload()}>Reload</button>
+        </div>
+      );
+    }
     return <div>{"Loading..."}</div>;
   } else {
     return (

@@ -162,7 +162,14 @@ export default function SearchView() {
     <div>
       <form
         className="commentForm"
-        onSubmit={() => {
+        onSubmit={(e) => {
+          // Prevent the browser's native form submission. Without this,
+          // clicking "Search" would also trigger a full page navigation,
+          // which tears down the OPFS worker holding the database's
+          // exclusive SyncAccessHandle and races the reloaded page's
+          // attempt to re-acquire it (surfacing as a spurious
+          // "database is already open in another tab" contention error).
+          e.preventDefault();
           fuzzySearch(searchQueryInput).then((result) => {
             setTableData(result);
             navigate(`/search/${searchQueryInput}`);
