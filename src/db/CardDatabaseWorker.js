@@ -78,6 +78,12 @@ const initDBEngineOnce = async function () {
     console.log(
       `sqlite3 version=${capi.sqlite3_libversion()}, sourceId=${capi.sqlite3_sourceid()}`
     );
+    // Return the pool so the init handler treats a successful engine
+    // initialization as success. Without this the function falls through
+    // and resolves undefined, which the caller misreads as a failure and
+    // silently falls back to the KVVFS (localStorage) provider — which
+    // cannot hold the full dictionary DB and then fails with SQLITE_IOERR.
+    return poolSingleton;
   } catch (error) {
     console.log("Error while loading OPFS");
     console.log(error);

@@ -101,15 +101,26 @@ export default class DbBrowser extends Component<ReplProps, ReplState> {
   }
 
   async clearDatabase() {
-    await queryDictionary("DROP TABLE word_list;");
-    await queryDictionary("DROP TABLE japanese_word_list;");
-    await queryDictionary("DROP TABLE korean_hanja_definition;");
-    await queryDictionary("DROP TABLE english_hanja_definition;");
-    await queryDictionary("DROP TABLE korean_pronunciation;");
-    await queryDictionary("DROP TABLE radicals;");
-    await queryDictionary("DROP TABLE tags;");
-    await queryDictionary("DROP TABLE reviews;");
-    await initializeAndSeedDictionary();
+    try {
+      // IF EXISTS: a fresh database won't have all of these (and the legacy
+      // definition/pronunciation tables are never re-seeded), so a bare
+      // DROP TABLE would abort the reset with "no such table" before the
+      // reseed ever runs.
+      await queryDictionary("DROP TABLE IF EXISTS word_list;");
+      await queryDictionary("DROP TABLE IF EXISTS japanese_word_list;");
+      await queryDictionary("DROP TABLE IF EXISTS korean_hanja_definition;");
+      await queryDictionary("DROP TABLE IF EXISTS english_hanja_definition;");
+      await queryDictionary("DROP TABLE IF EXISTS korean_pronunciation;");
+      await queryDictionary("DROP TABLE IF EXISTS radicals;");
+      await queryDictionary("DROP TABLE IF EXISTS tags;");
+      await queryDictionary("DROP TABLE IF EXISTS reviews;");
+      await initializeAndSeedDictionary();
+      this.setResults(undefined);
+      this.setError(undefined);
+    } catch (err) {
+      const error = err as Error;
+      this.setError(`Reset DB failed: ${error.toString()}`);
+    }
   }
 
   render() {

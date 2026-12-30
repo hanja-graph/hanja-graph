@@ -43,13 +43,11 @@ export const loadTable = async (
   let selectFromHanjasResult = await queryDictionary(probeQuery);
   if (selectFromHanjasResult.error) {
     let seedResult = await queryDictionary(schema);
-    console.log(seedResult);
     if (seedResult.error) {
       throw new Error(`Schema seeding failed: ${seedResult.error}`);
     }
     for (const dataSource of dataSources) {
       seedResult = await queryDictionary(dataSource);
-      console.log(seedResult);
       if (seedResult.error) {
         throw new Error(`Data seeding failed: ${seedResult.error}`);
       }
@@ -59,7 +57,6 @@ export const loadTable = async (
   }
   selectFromHanjasResult = await queryDictionary(probeQuery);
   if (selectFromHanjasResult.error) {
-    console.log(selectFromHanjasResult);
     throw new Error(
       `Seeding failed; after seeding, we got error ${selectFromHanjasResult.error}`
     );
