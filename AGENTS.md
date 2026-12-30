@@ -26,12 +26,13 @@ npm run build
   ```ts
   export default defineConfig({
     base: "",
-    server: { https: true, port: 3000 },
+    server: { port: 3000 },
     plugins: [react(), mkcert()],
   });
   ```
   * `base: ""` means assets are relative – essential when the app is served from a sub‑path.
-  * HTTPS is forced; the dev server will not start without a cert (mkcert creates one on‑the‑fly).
+  * HTTPS is forced; the dev server will not start without a cert (mkcert creates one on‑the‑fly). Note: `server.https` was removed in Vite 5+ – vite-plugin-mkcert v2 injects the certificate itself, so no `https` key is needed here.
+- **Node version** – the toolchain (Vite 8, Vitest 5) requires Node ≥ 22.12; the repo pins Node 24 via `.nvmrc` (`nvm use` to switch). CI uses the same version.
 - **Build order** – `npm run build` runs `tsc` first; if TypeScript errors exist the build aborts. No separate lint step.
 - **Python server requirements** – `openssl` must be on the PATH; otherwise the script throws with a clear error.
 - **Database** – SQLite is loaded via `src/db/CardDatabase.js` using OPFS (browser file system). No extra setup is required; data lives in the browser's storage.
