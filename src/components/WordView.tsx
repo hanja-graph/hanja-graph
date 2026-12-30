@@ -48,6 +48,52 @@ interface WordViewProps {
   readonly word: string;
 }
 
+/**
+ * Renders the english gloss section of the definition table as a single row:
+ * the label cell reads `english`, and the value cell lists each unique gloss
+ * as its own bullet point with the sources that carry it in parentheses, e.g.
+ *
+ *   * Korea (krdict, kengdic, bravender)
+ *   * Korea, person from Korea (wiktionary)
+ *
+ * Glosses with identical english text are collapsed into one bullet; order
+ * follows source priority.
+ */
+function renderEnglishGlosses(word: Word) {
+  const glosses = word.glosses;
+  const bullets: Array<{ english: string; sources: Array<string> }> = [];
+  if (glosses && glosses.length > 0) {
+    for (const gloss of glosses) {
+      const group = bullets.find((b) => b.english === gloss.english);
+      if (group) {
+        group.sources.push(gloss.source);
+      } else {
+        bullets.push({ english: gloss.english, sources: [gloss.source] });
+      }
+    }
+  } else {
+    bullets.push({ english: word.english, sources: [] });
+  }
+
+  return (
+    <tr>
+      <td>english</td>
+      <td>
+        <ul>
+          {bullets.map((bullet, index) => (
+            <li key={`${bullet.english}-${index}`}>
+              {bullet.english}
+              {bullet.sources.length > 0
+                ? ` (${bullet.sources.join(", ")})`
+                : ""}
+            </li>
+          ))}
+        </ul>
+      </td>
+    </tr>
+  );
+}
+
 export default function WordView(props: WordViewProps) {
   const [word, setWord] = useState<Word | undefined>(undefined);
   const [cognate, setCognate] = useState<Word | undefined>(undefined);
@@ -183,19 +229,7 @@ export default function WordView(props: WordViewProps) {
               </td>
             </tr>
           )}
-          {word.glosses !== undefined && word.glosses.length > 0 ? (
-            word.glosses.map((gloss, i) => (
-              <tr key={i}>
-                <td>english ({gloss.source})</td>
-                <td>{gloss.english}</td>
-              </tr>
-            ))
-          ) : (
-            <tr>
-              <td>english</td>
-              <td>{word.english}</td>
-            </tr>
-          )}
+          {renderEnglishGlosses(word)}
           {word.priority !== undefined && (
             <tr>
               <td>priority</td>
