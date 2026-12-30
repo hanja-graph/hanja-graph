@@ -10,11 +10,14 @@ function uuidv4() {
 
 const createOrGetDbWorker = () => {
   if (!dbWorkerSingleton) {
-    const url = new URL("/assets/CardDatabaseWorker.js", import.meta.url);
-    url.searchParams.append("sqlite3.dir", "jswasm");
-    dbWorkerSingleton = new Worker(url, {
-      type: "classic",
-    });
+    // ES module worker; Vite resolves the static import of
+    // @sqlite.org/sqlite-wasm (and its wasm/proxy assets) at build time.
+    dbWorkerSingleton = new Worker(
+      new URL("./CardDatabaseWorker.js", import.meta.url),
+      {
+        type: "module",
+      }
+    );
   }
   return dbWorkerSingleton;
 };

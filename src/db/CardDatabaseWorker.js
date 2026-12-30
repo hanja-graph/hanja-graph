@@ -15,25 +15,30 @@
  *
  * Alternative strategies should be implemented if this module fails to
  * initialize.
+ *
+ * This is an ES module worker (Vite: { type: "module" }) which imports
+ * the official @sqlite.org/sqlite-wasm package instead of relying on a
+ * globally-loaded sqlite3.js script. The wasm binary and the OPFS async
+ * proxy are resolved by the bundler via static new URL() references
+ * inside the package's bundler-friendly build.
  */
 
+import { sqlite3InitModule } from "./sqlite3InitModule.js";
+
 console.log("service worker loaded");
-importScripts(["./jswasm/sqlite3.js"]);
-console.log("sqlite3.js imported.");
-const CONFIG = {
-  print: console.log,
-  printErr: console.error,
-};
 const DICTIONARY_DB_FILE_NAME = "card_db.sqlite";
 let dictionaryDBSingleton = undefined;
 let sqlite3Singleton = undefined;
 let poolSingleton = undefined;
+// Module workers run in strict mode, so this must be declared explicitly
+// (the old classic worker relied on an implicit global).
+let uuid;
 
 const initDBEngine = async function () {
   if (!sqlite3Singleton) {
     console.log("Attempting initialization of sqlite3.");
     try {
-      const newSqlite3Singleton = await sqlite3InitModule(CONFIG);
+      const newSqlite3Singleton = await sqlite3InitModule();
       const capi = newSqlite3Singleton.capi;
       sqlite3Singleton = newSqlite3Singleton;
       poolSingleton = await sqlite3Singleton.installOpfsSAHPoolVfs();
