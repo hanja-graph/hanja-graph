@@ -23,18 +23,31 @@ test("Korean words are not flagged as Japanese", () => {
 });
 
 test("Japanese words carry the kana reading and are flagged as Japanese", () => {
-  const word = new Word("勉強", "べんきょう", "to study", "べんきょう");
+  const word = new Word("勉強", "べんきょう", "to study", "べんきょう", undefined, undefined, undefined, "jp");
   expect(word.isJapanese).toBe(true);
+  expect(word.isKorean).toBe(false);
+  expect(word.isChinese).toBe(false);
   expect(word.hanja).toBe("勉強");
   expect(word.hangul).toBe("べんきょう");
   expect(word.reading).toBe("べんきょう");
+  expect(word.lang).toBe("jp");
 });
 
 test("kana-only Japanese words keep hanja NULL", () => {
-  const word = new Word(null, "アパート", "apartment", "アパート");
+  const word = new Word(null, "アパート", "apartment", "アパート", undefined, undefined, undefined, "jp");
   expect(word.isJapanese).toBe(true);
   expect(word.hanja).toBeNull();
   expect(word.reading).toBe("アパート");
+});
+
+test("Chinese words carry pinyin and are flagged as Chinese", () => {
+  const word = new Word("學習", "xue2 xi2", "to study", "xue2 xi2", undefined, "cedict", undefined, "cn");
+  expect(word.isChinese).toBe(true);
+  expect(word.isJapanese).toBe(false);
+  expect(word.isKorean).toBe(false);
+  expect(word.hanja).toBe("學習");
+  expect(word.reading).toBe("xue2 xi2");
+  expect(word.lang).toBe("cn");
 });
 
 test("unpackJapaneseWordsFromQuery aggregates english per hanja+reading", () => {
@@ -121,8 +134,8 @@ test("unpackJapaneseWordsFromQuery leaves Korean-style rows without priority", (
 });
 
 test("wordRelevanceSort ranks common Japanese words first", () => {
-  const common = new Word("日本", "にほん", "Japan", "にほん", 100);
-  const obscure = new Word("珍重", "ちんちょう", "to treasure", "ちんちょう", 0);
+  const common = new Word("日本", "にほん", "Japan", "にほん", 100, undefined, undefined, "jp");
+  const obscure = new Word("珍重", "ちんちょう", "to treasure", "ちんちょう", 0, undefined, undefined, "jp");
   expect([obscure, common].sort(wordRelevanceSort)).toEqual([common, obscure]);
   expect([common, obscure].sort(wordRelevanceSort)).toEqual([common, obscure]);
 });
