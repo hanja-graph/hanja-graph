@@ -9,6 +9,7 @@ import {
   getJapaneseSiblings,
   getJapaneseSiblingsForCharacter,
   getKoreanSiblingsForCharacter,
+  getCrossLanguageCognate,
   Word,
 } from "../data/CardDataProvider";
 
@@ -28,7 +29,10 @@ import {
  * Per character, the page lists siblings from BOTH dictionaries: the
  * same-language dictionary the word came from, plus the other language's
  * dictionary (cross-script variant expansion so e.g. Korean 韓/國 reaches
- * Japanese 韓国). Nothing is hidden on this view.
+ * Japanese 韓国). The word's cross-language cognate (its twin written with
+ * the same hanja in the other script, e.g. 韓国 for 한국) is surfaced as a
+ * row on the definition table itself, so it never has to be dug out of the
+ * sibling lists. Nothing is hidden on this view.
  */
 
 interface CharacterDetail {
@@ -46,6 +50,7 @@ interface WordViewProps {
 
 export default function WordView(props: WordViewProps) {
   const [word, setWord] = useState<Word | undefined>(undefined);
+  const [cognate, setCognate] = useState<Word | undefined>(undefined);
   const [characters, setCharacters] = useState<Array<CharacterDetail>>([]);
   const [loading, setLoading] = useState(true);
 
@@ -53,6 +58,7 @@ export default function WordView(props: WordViewProps) {
     let cancelled = false;
     setLoading(true);
     setWord(undefined);
+    setCognate(undefined);
     setCharacters([]);
     const load = async () => {
       try {
@@ -65,6 +71,12 @@ export default function WordView(props: WordViewProps) {
         }
         setWord(found);
         if (found && found.hanja !== null) {
+          // The cognate lookup runs concurrently with the per-character
+          // sibling queries; both are independent dictionary reads.
+          const cognatePromise = getCrossLanguageCognate(
+            props.lang,
+            found.hanja
+          );
           const details: Array<CharacterDetail> = [];
           for (const character of Array.from(found.hanja)) {
             const [info, siblings, crossSiblings] = await Promise.all([
@@ -87,6 +99,11 @@ export default function WordView(props: WordViewProps) {
               crossLang: props.lang === "jp" ? "kr" : "jp",
             });
           }
+          const cognateWord = await cognatePromise;
+          if (cancelled) {
+            return;
+          }
+          setCognate(cognateWord);
           setCharacters(details);
         }
       } catch (err) {
@@ -121,6 +138,14 @@ export default function WordView(props: WordViewProps) {
 
   const reading = word.isJapanese ? word.reading : word.hangul;
 
+  // The cognate is surfaced as a row on the definition table above, so it is
+  // excluded from the per-character sibling lists to avoid showing the same
+  // word twice on one page.
+  const crossSiblingsWithoutCognate = (detail: CharacterDetail) =>
+    detail.crossSiblings.filter(
+      (sibling) => sibling.hanjaHangul !== cognate?.hanjaHangul
+    );
+
   return (
     <div>
       <h2>
@@ -144,6 +169,20 @@ export default function WordView(props: WordViewProps) {
             <td>{word.isJapanese ? "reading (kana)" : "hangul"}</td>
             <td>{reading}</td>
           </tr>
+          {cognate && (
+            <tr>
+              <td>cognate ({props.lang === "jp" ? "Korean" : "Japanese"})</td>
+              <td>
+                <Link
+                  to={`/word/${props.lang === "jp" ? "kr" : "jp"}/${cognate.hanjaHangul}`}
+                >
+                  {cognate.hanja ?? ""}{" "}
+                  {cognate.isJapanese ? cognate.reading : cognate.hangul} —{" "}
+                  {cognate.english}
+                </Link>
+              </td>
+            </tr>
+          )}
           {word.glosses !== undefined && word.glosses.length > 0 ? (
             word.glosses.map((gloss, i) => (
               <tr key={i}>
@@ -224,24 +263,26 @@ export default function WordView(props: WordViewProps) {
                   </ul>
                 </div>
               )}
-              {detail.crossSiblings.length > 0 && (
+              {crossSiblingsWithoutCognate(detail).length > 0 && (
                 <div>
                   <p>
                     {detail.crossLang === "jp" ? "Japanese" : "Korean"} words
                     sharing {detail.character}:
                   </p>
                   <ul>
-                    {detail.crossSiblings.map((sibling, i) => (
-                      <li key={i}>
-                        <Link
-                          to={`/word/${detail.crossLang}/${sibling.hanjaHangul}`}
-                        >
-                          {sibling.hanja ?? ""} {sibling.hangul}
-                        </Link>
-                        {" — "}
-                        {sibling.english}
-                      </li>
-                    ))}
+                    {crossSiblingsWithoutCognate(detail).map(
+                      (sibling, i) => (
+                        <li key={i}>
+                          <Link
+                            to={`/word/${detail.crossLang}/${sibling.hanjaHangul}`}
+                          >
+                            {sibling.hanja ?? ""} {sibling.hangul}
+                          </Link>
+                          {" — "}
+                          {sibling.english}
+                        </li>
+                      )
+                    )}
                   </ul>
                 </div>
               )}

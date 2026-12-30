@@ -714,6 +714,42 @@ export async function getKoreanSiblingsForCharacter(
   return siblings;
 }
 
+/**
+ * The cognate of a word in the other language's dictionary: the word written
+ * with the same hanja, converted to the other script (shinjitai ↔
+ * traditional). Korean 한국 is stored with traditional hanja 韓國, whose
+ * variant form 韓国 is the Japanese word かんこく "Korea"; the lookup runs in
+ * reverse for Japanese words. Matching is on the exact hanja string (after
+ * variant conversion), not on the reading — hangul and kana readings are not
+ * comparable, but the hanja is shared. Returns undefined when the other
+ * dictionary holds no word with that exact hanja.
+ */
+export async function getCrossLanguageCognate(
+  lang: "kr" | "jp",
+  hanja: string
+): Promise<Word | undefined> {
+  const variantHanja = mapKanjiVariants(hanja);
+  if (lang === "kr") {
+    // Korean word → Japanese cognate: exact hanja match in the other
+    // dictionary, most curated and most common reading first.
+    const query = `
+    SELECT hanja, reading, english, priority, source
+      FROM japanese_word_list
+     WHERE hanja = '${variantHanja}'
+     ORDER BY ${JAPANESE_WORD_LIST_SOURCE_RANK_SQL}, priority DESC, length(reading) LIMIT 1;`;
+    const queryResult = await queryDictionary(query);
+    return unpackJapaneseWordsFromQuery(queryResult)[0];
+  }
+  // Japanese word → Korean cognate.
+  const query = `
+  SELECT hanja, hangul, english, source
+    FROM word_list
+   WHERE hanja = '${variantHanja}'
+   ORDER BY ${WORD_LIST_SOURCE_RANK_SQL}, length(hangul) LIMIT 1;`;
+  const queryResult = await queryDictionary(query);
+  return unpackWordsFromQuery(queryResult)[0];
+}
+
 export async function searchForCardWithHanja(
   searchQuery: string
 ): Promise<Array<Word>> {

@@ -141,3 +141,32 @@ test("the Korean word page's Japanese siblings are reachable from the seeds", ()
     expect(rowHanja).toContain(ch);
   }
 });
+
+test("the cognate lookup chain 한국 ↔ 韓国 exists in both seeds", () => {
+  // Regression guard for getCrossLanguageCognate: the definition-table cognate
+  // row. It matches on the EXACT hanja string after variant conversion, so the
+  // Korean seed's traditional 韓國 must map to a Japanese row whose hanja is
+  // exactly the shinjitai 韓国, and vice versa.
+  const krdict = readFileSync(
+    fileURLToPath(
+      new URL("../assets/sources/krdict/word_list.sql", import.meta.url)
+    ),
+    "utf-8"
+  );
+  const jmdict = readFileSync(
+    fileURLToPath(
+      new URL("../assets/sources/jmdict/japanese_word_list.sql", import.meta.url)
+    ),
+    "utf-8"
+  );
+  // Korean → Japanese: 韓國 converts to 韓国, which is the exact hanja of the
+  // jmdict row for かんこく "Korea".
+  expect(mapKanjiVariants("韓國")).toBe("韓国");
+  expect(jmdict).toContain("('韓国', 'かんこく',");
+  // Japanese → Korean: 韓国 converts back to 韓國, the exact hanja of the
+  // krdict row for 한국 "Korea".
+  expect(mapKanjiVariants("韓国")).toBe("韓國");
+  expect(krdict).toContain("('韓國', '한국', 'Korea'");
+  // The two dictionaries therefore share the cognate chain through the exact
+  // hanja match, not through reading comparison.
+});
