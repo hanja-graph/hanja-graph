@@ -87,20 +87,24 @@ function SiblingList(props: { siblings: Array<Word>; lang: "kr" | "jp" }) {
   );
 }
 
+/** One english gloss bullet: the gloss text plus the sources carrying it. */
+interface GlossBullet {
+  readonly english: string;
+  readonly sources: Array<string>;
+}
+
 /**
- * Renders the english gloss section of the definition table as a single row:
- * the label cell reads 英語, and the value cell lists each unique gloss
- * as its own bullet point with the sources that carry it in parentheses, e.g.
+ * Builds the english gloss bullet list for the 英語 row: each unique gloss
+ * as its own bullet with the sources that carry it. Glosses with identical
+ * english text are collapsed into one bullet; order follows source priority.
  *
- *   * Korea (krdict, kengdic, bravender)
- *   * Korea, person from Korea (wiktionary)
- *
- * Glosses with identical english text are collapsed into one bullet; order
- * follows source priority.
+ * Sources are cited as numbered references — the component numbers them by
+ * order of first appearance and maps the numbers back to source names in a
+ * small footnote list at the bottom of the page.
  */
-function renderEnglishGlosses(word: Word) {
+function buildGlossBullets(word: Word): Array<GlossBullet> {
   const glosses = word.glosses;
-  const bullets: Array<{ english: string; sources: Array<string> }> = [];
+  const bullets: Array<GlossBullet> = [];
   if (glosses && glosses.length > 0) {
     for (const gloss of glosses) {
       const group = bullets.find((b) => b.english === gloss.english);
@@ -113,24 +117,7 @@ function renderEnglishGlosses(word: Word) {
   } else {
     bullets.push({ english: word.english, sources: [] });
   }
-
-  return (
-    <tr>
-      <td className="label">英語</td>
-      <td>
-        <ul>
-          {bullets.map((bullet, index) => (
-            <li key={`${bullet.english}-${index}`}>
-              {bullet.english}
-              {bullet.sources.length > 0
-                ? ` (${bullet.sources.join(", ")})`
-                : ""}
-            </li>
-          ))}
-        </ul>
-      </td>
-    </tr>
-  );
+  return bullets;
 }
 
 export default function WordView(props: WordViewProps) {
@@ -234,6 +221,19 @@ export default function WordView(props: WordViewProps) {
       (sibling) => sibling.hanjaHangul !== cognate?.hanjaHangul
     );
 
+  const glossBullets = buildGlossBullets(word);
+  // Number each unique source once, in order of first appearance. The 英語
+  // row cites sources as (1, 2, 3); a small footnote list at the bottom of
+  // the page maps the numbers back to source names.
+  const sourceNames: Array<string> = [];
+  for (const bullet of glossBullets) {
+    for (const source of bullet.sources) {
+      if (!sourceNames.includes(source)) {
+        sourceNames.push(source);
+      }
+    }
+  }
+
   return (
     <div>
       <div className="word-heading">
@@ -301,7 +301,23 @@ export default function WordView(props: WordViewProps) {
               </td>
             </tr>
           )}
-          {renderEnglishGlosses(word)}
+          <tr>
+            <td className="label">英語</td>
+            <td>
+              <ul>
+                {glossBullets.map((bullet, index) => (
+                  <li key={`${bullet.english}-${index}`}>
+                    {bullet.english}
+                    {bullet.sources.length > 0
+                      ? ` (${bullet.sources
+                          .map((source) => sourceNames.indexOf(source) + 1)
+                          .join(", ")})`
+                      : ""}
+                  </li>
+                ))}
+              </ul>
+            </td>
+          </tr>
           {word.priority !== undefined && (
             <tr>
               <td className="label">priority</td>
@@ -373,6 +389,18 @@ export default function WordView(props: WordViewProps) {
               )}
             </div>
           ))}
+        </div>
+      )}
+
+      {/* Footnotes for the numbered source citations in the 英語 row. */}
+      {sourceNames.length > 0 && (
+        <div className="footnotes">
+          <p className="footnotes-heading">出典</p>
+          <ol>
+            {sourceNames.map((source) => (
+              <li key={source}>{source}</li>
+            ))}
+          </ol>
         </div>
       )}
     </div>

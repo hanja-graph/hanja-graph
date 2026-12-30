@@ -113,6 +113,26 @@ li { padding: 10px 0px 0px; }
   color: #2a7f2a;
 }
 
+/* Footnotes for the numbered source citations in the 英語 gloss row: small
+   and muted so they read as page furniture rather than content. The global
+   li padding is overridden to keep the list compact. */
+.footnotes {
+  font-size: 0.8em;
+  color: #666;
+  margin-top: 2em;
+}
+.footnotes-heading {
+  margin: 0 0 4px;
+  font-weight: bold;
+}
+.footnotes ol {
+  margin: 0;
+  padding-left: 2em;
+}
+.footnotes li {
+  padding: 0;
+}
+
 buttons { 
   width: 100%;
   table-layout: fixed;
