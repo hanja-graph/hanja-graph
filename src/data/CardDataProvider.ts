@@ -882,10 +882,10 @@ export async function expandHangulToHanja(
 }
 
 export async function fuzzySearch(searchQuery: string): Promise<Array<Word>> {
-  const word = await getWord(searchQuery);
-  if (word != undefined) {
-    return [word];
-  }
+  // No exact-match short-circuit here: a query like "언어" exactly matches
+  // the hangul-only kengdic entry, but the hanja-bearing rows (言語, 언어)
+  // must still show up. The LIKE searches below find exact matches too, and
+  // wordRelevanceSort puts them first.
   let words: Array<Word> = [];
   // Always search with the raw query so Hangul and English lookups keep working.
   words = words.concat(await searchForCardWithHanja(searchQuery));
