@@ -51,7 +51,7 @@ interface WordViewProps {
 
 /**
  * Renders the english gloss section of the definition table as a single row:
- * the label cell reads `english`, and the value cell lists each unique gloss
+ * the label cell reads 英語, and the value cell lists each unique gloss
  * as its own bullet point with the sources that carry it in parentheses, e.g.
  *
  *   * Korea (krdict, kengdic, bravender)
@@ -78,7 +78,7 @@ function renderEnglishGlosses(word: Word) {
 
   return (
     <tr>
-      <td>english</td>
+      <td>英語</td>
       <td>
         <ul>
           {bullets.map((bullet, index) => (
@@ -203,22 +203,22 @@ export default function WordView(props: WordViewProps) {
       <table>
         <tbody>
           <tr>
-            <td>language</td>
-            <td>{props.lang === "jp" ? "Japanese" : "Korean"}</td>
+            <td>言語</td>
+            <td>{props.lang === "jp" ? "日本" : "韓"}</td>
           </tr>
           {word.hanja !== null && (
             <tr>
-              <td>hanja</td>
+              <td>漢字</td>
               <td>{word.hanja}</td>
             </tr>
           )}
           <tr>
-            <td>{word.isJapanese ? "reading (kana)" : "hangul"}</td>
+            <td>{word.isJapanese ? "よみ" : "한글"}</td>
             <td>{reading}</td>
           </tr>
           {cognate && (
             <tr>
-              <td>cognate ({props.lang === "jp" ? "Korean" : "Japanese"})</td>
+              <td>同根語 ({props.lang === "jp" ? "韓" : "日本"})</td>
               <td>
                 <Link
                   to={`/word/${props.lang === "jp" ? "kr" : "jp"}/${cognate.hanjaHangul}`}
