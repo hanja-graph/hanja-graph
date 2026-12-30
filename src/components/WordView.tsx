@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
+import Popup from "reactjs-popup";
+import "reactjs-popup/dist/index.css";
 import {
   getWord,
   getJapaneseWord,
@@ -14,6 +16,10 @@ import {
   Word,
 } from "../data/CardDataProvider";
 import { romajiListToKana } from "../data/romajiToKana";
+import {
+  parseKHangul,
+  KHANGUL_SOURCE_CODE_DESCRIPTIONS,
+} from "../data/kHangul";
 
 /**
  * Dictionary-style page for a single word. Unlike the card view (a study
@@ -118,6 +124,50 @@ function buildGlossBullets(word: Word): Array<GlossBullet> {
     bullets.push({ english: word.english, sources: [] });
   }
   return bullets;
+}
+
+/**
+ * The 標準 cell: the Korean reading(s) recorded in Unihan `kHangul` for one
+ * character, each followed by a compact badge of its source codes. The codes
+ * say which Korean character list the reading comes from; clicking or tapping
+ * a badge opens a popup explaining what each code character means.
+ */
+function KHangulCell(props: { koreanHangul: string }) {
+  const readings = parseKHangul(props.koreanHangul);
+  return (
+    <span className="khangul-cell">
+      {readings.map((reading, i) => (
+        <span key={i} className="khangul-reading">
+          {reading.hangul}
+          {reading.codes.length > 0 && (
+            <Popup
+              trigger={
+                <button className="khangul-code" type="button">
+                  {reading.codes}
+                </button>
+              }
+              position="right top"
+              contentStyle={{ width: "max-content", maxWidth: "24em" }}
+            >
+              <div className="khangul-code-popup">
+                <p className="khangul-code-popup-heading">
+                  Unihan kHangul source codes
+                </p>
+                <ul className="khangul-code-list">
+                  {Array.from(reading.codes).map((code) => (
+                    <li key={code}>
+                      <span className="khangul-code-char">{code}</span>{" "}
+                      {KHANGUL_SOURCE_CODE_DESCRIPTIONS[code]}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </Popup>
+          )}
+        </span>
+      ))}
+    </span>
+  );
 }
 
 export default function WordView(props: WordViewProps) {
@@ -331,14 +381,19 @@ export default function WordView(props: WordViewProps) {
         <div>
           {characters.map((detail) => (
             <div key={detail.character}>
-              <h4>
-                {detail.character}
-                {detail.info?.koreanHangul
-                  ? ` (${detail.info.koreanHangul})`
-                  : ""}
-              </h4>
+              <h4>{detail.character}</h4>
               <table className="dict-table">
                 <tbody>
+                  {detail.info?.koreanHangul && (
+                    <tr>
+                      <td className="label">標準</td>
+                      <td>
+                        <KHangulCell
+                          koreanHangul={detail.info.koreanHangul}
+                        />
+                      </td>
+                    </tr>
+                  )}
                   {detail.info?.japaneseOn && (
                     <tr>
                       <td className="label">音読み</td>

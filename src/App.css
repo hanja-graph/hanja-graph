@@ -113,6 +113,53 @@ li { padding: 10px 0px 0px; }
   color: #2a7f2a;
 }
 
+/* The 標準 row's source-code badge: a compact clickable chip showing the
+   Unihan kHangul source codes for a reading. Clicking/tapping it opens a
+   popup explaining each code character. The global button font is huge, so
+   the badge opts back down to a small inline chip. */
+.khangul-cell {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: baseline;
+}
+.khangul-reading {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+}
+.khangul-code {
+  font-size: 0.6em;
+  padding: 1px 7px;
+  border: 1px solid #bbb;
+  border-radius: 9px;
+  background: #f4f4f4;
+  color: #444;
+  cursor: pointer;
+  line-height: 1.5;
+}
+.khangul-code:hover {
+  background: #e6e6e6;
+}
+.khangul-code-popup {
+  font-size: 0.8em;
+  text-align: left;
+}
+.khangul-code-popup-heading {
+  margin: 0 0 6px;
+  font-weight: bold;
+}
+.khangul-code-list {
+  margin: 0;
+  padding-left: 1.3em;
+}
+.khangul-code-list li {
+  padding: 2px 0;
+}
+.khangul-code-char {
+  font-weight: bold;
+}
+
 /* Footnotes for the numbered source citations in the 英語 gloss row: small
    and muted so they read as page furniture rather than content. The global
    li padding is overridden to keep the list compact. */
