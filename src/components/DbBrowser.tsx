@@ -108,6 +108,7 @@ export default class DbBrowser extends Component<ReplProps, ReplState> {
       // reseed ever runs.
       await queryDictionary("DROP TABLE IF EXISTS word_list;");
       await queryDictionary("DROP TABLE IF EXISTS japanese_word_list;");
+      await queryDictionary("DROP TABLE IF EXISTS chinese_word_list;");
       await queryDictionary("DROP TABLE IF EXISTS korean_hanja_definition;");
       await queryDictionary("DROP TABLE IF EXISTS english_hanja_definition;");
       await queryDictionary("DROP TABLE IF EXISTS korean_pronunciation;");

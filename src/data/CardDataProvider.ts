@@ -2,6 +2,7 @@ import { queryDictionary, QueryResponse } from "../db/CardDatabase.js";
 import { CardReviewState } from "../scheduler/SM2";
 import wordListScheme from "../assets//schemas/word_list.sql?raw";
 import japaneseWordListSchema from "../assets//schemas/japanese_word_list.sql?raw";
+import chineseWordListSchema from "../assets//schemas/chinese_word_list.sql?raw";
 import hanjaReadingsSchema from "../assets//schemas/hanja_readings.sql?raw";
 
 
@@ -33,6 +34,11 @@ import {
   JAPANESE_WORD_LIST_SOURCES,
   JAPANESE_WORD_LIST_SOURCE_RANK_SQL,
 } from "./japaneseWordListSource.js";
+import {
+  getChineseWordListSeeds,
+  CHINESE_WORD_LIST_SOURCES,
+  CHINESE_WORD_LIST_SOURCE_RANK_SQL,
+} from "./chineseWordListSource.js";
 import { KANJI_VARIANT_PAIRS } from "./kanjiVariantMap.js";
 
 export const loadTable = async (
@@ -176,6 +182,21 @@ export const initializeAndSeedDictionary = async () => {
     "SELECT * FROM japanese_word_list LIMIT 1;"
   );
 
+  console.log("Seeding Chinese words.");
+  // The table is new, so there is no legacy variant to migrate: loadTable's
+  // probe seeds it on first run and leaves it untouched afterwards.
+  const chineseWordListSeeds = await getChineseWordListSeeds();
+  console.log(
+    `Seeding chinese_word_list from ${chineseWordListSeeds
+      .map((s) => s.source)
+      .join(", ")}.`
+  );
+  await loadTable(
+    chineseWordListSchema,
+    chineseWordListSeeds.map((seed) => seed.sql),
+    "SELECT * FROM chinese_word_list LIMIT 1;"
+  );
+
   console.log("Seeding tags.");
   await loadTable(tagsSchema, [tagsData], "SELECT * FROM tags LIMIT 1;");
 
@@ -204,6 +225,15 @@ export interface WordGloss {
   readonly english: string;
 }
 
+/**
+ * Which dictionary a word came from. Korean words carry their reading in
+ * `hangul` with `language` undefined; Japanese words carry kana in
+ * `reading`/`hangul` and pass "jp"; Chinese words carry pinyin in
+ * `reading`/`hangul` and pass "cn". Without the explicit discriminator,
+ * `reading !== undefined` would classify pinyin as kana.
+ */
+export type WordLanguage = "kr" | "jp" | "cn";
+
 export class Word {
   constructor(
     readonly hanja: string | null,
@@ -212,23 +242,39 @@ export class Word {
     readonly reading?: string,
     readonly priority?: number,
     readonly source?: string,
-    readonly glosses?: ReadonlyArray<WordGloss>
+    readonly glosses?: ReadonlyArray<WordGloss>,
+    readonly language?: WordLanguage
   ) {}
 
   /**
    * Japanese words carry their kana reading in `reading` (and repeat it in
    * `hangul` so the shared sorting/aggregation code keeps working); Korean
-   * words leave `reading` undefined.
+   * words leave `reading` undefined; Chinese words carry their pinyin in
+   * `reading` and are distinguished by the explicit `language` field.
    *
    * `priority` is a commonness score (higher = more common) used to rank
-   * Japanese search results; Korean words leave it undefined.
+   * Japanese search results; Korean and Chinese words leave it undefined
+   * (CC-CEDICT has no frequency data).
    *
-   * `source` is the dictionary the word came from (e.g. "krdict", "jmdict");
-   * words merged across sources keep the most curated one here and carry the
-   * full per-source breakdown in `glosses`.
+   * `source` is the dictionary the word came from (e.g. "krdict", "jmdict",
+   * "cedict"); words merged across sources keep the most curated one here and
+   * carry the full per-source breakdown in `glosses`.
    */
   public get isJapanese(): boolean {
-    return this.reading !== undefined;
+    return this.language === "jp";
+  }
+
+  public get isKorean(): boolean {
+    return this.language === "kr" || this.language === undefined;
+  }
+
+  public get isChinese(): boolean {
+    return this.language === "cn";
+  }
+
+  /** The two-letter route segment for this word's language. */
+  public get lang(): WordLanguage {
+    return this.language ?? "kr";
   }
 
   public get hanjaHangul() {
@@ -249,7 +295,9 @@ export class Word {
     }
     const sources = this.isJapanese
       ? JAPANESE_WORD_LIST_SOURCES
-      : WORD_LIST_SOURCES;
+      : this.isChinese
+        ? CHINESE_WORD_LIST_SOURCES
+        : WORD_LIST_SOURCES;
     return sourceRankIn(sources, this.source);
   }
 }
@@ -402,7 +450,16 @@ const unpackWordsFromQuery = (queryResult: QueryResponse) =>
   unpackWordValues(
     queryResult,
     ({ hanja, script, english, priority, source, glosses }) =>
-      new Word(hanja, script, english, undefined, priority, source, glosses),
+      new Word(
+        hanja,
+        script,
+        english,
+        undefined,
+        priority,
+        source,
+        glosses,
+        "kr"
+      ),
     (source) => sourceRankIn(WORD_LIST_SOURCES, source)
   );
 
@@ -410,8 +467,34 @@ export const unpackJapaneseWordsFromQuery = (queryResult: QueryResponse) =>
   unpackWordValues(
     queryResult,
     ({ hanja, script, english, priority, source, glosses }) =>
-      new Word(hanja, script, english, script, priority, source, glosses),
+      new Word(
+        hanja,
+        script,
+        english,
+        script,
+        priority,
+        source,
+        glosses,
+        "jp"
+      ),
     (source) => sourceRankIn(JAPANESE_WORD_LIST_SOURCES, source)
+  );
+
+export const unpackChineseWordsFromQuery = (queryResult: QueryResponse) =>
+  unpackWordValues(
+    queryResult,
+    ({ hanja, script, english, priority, source, glosses }) =>
+      new Word(
+        hanja,
+        script,
+        english,
+        script,
+        priority,
+        source,
+        glosses,
+        "cn"
+      ),
+    (source) => sourceRankIn(CHINESE_WORD_LIST_SOURCES, source)
   );
 
 export class Deck {
@@ -544,11 +627,32 @@ export async function getJapaneseWord(
 }
 
 /**
- * Word lookup that searches both dictionaries. Card keys (hanja + reading)
- * are unambiguous — Korean hangul and Japanese kana occupy disjoint Unicode
- * ranges, so a key can only ever exist in one dictionary — meaning a miss in
- * one is a safe fallthrough to the other. Used by the card flows, which must
- * handle decks mixing Korean and Japanese words.
+ * Single-word lookup for Chinese vocabulary, mirroring `getJapaneseWord`.
+ * Chinese words live in `chinese_word_list` keyed on (hanja, reading); each
+ * entry is stored twice (traditional and simplified heads share the pinyin
+ * and merged gloss), so either script finds the word. The lookup key is the
+ * word's `hanjaHangul` (hanja + pinyin, or the pinyin alone for non-CJK
+ * heads like "110").
+ */
+export async function getChineseWord(
+  hanjaHangul: string
+): Promise<Word | undefined> {
+  const query = `SELECT hanja, reading, english, priority, source
+    FROM chinese_word_list
+    WHERE hanja || reading = '${hanjaHangul}' OR hanja IS NULL AND reading = '${hanjaHangul}'
+    ORDER BY ${CHINESE_WORD_LIST_SOURCE_RANK_SQL};`;
+  const queryResult = await queryDictionary(query);
+  const results = unpackChineseWordsFromQuery(queryResult);
+  return results[0];
+}
+
+/**
+ * Word lookup that searches every dictionary. Card keys (hanja + reading)
+ * are unambiguous — Korean hangul, Japanese kana, and Chinese pinyin occupy
+ * disjoint character ranges, so a key can only ever exist in one dictionary
+ * — meaning a miss in one is a safe fallthrough to the next. Used by the
+ * card flows, which must handle decks mixing Korean, Japanese, and Chinese
+ * words.
  */
 export async function getWordInAnyLanguage(
   hanjaHangul: string
@@ -557,7 +661,11 @@ export async function getWordInAnyLanguage(
   if (korean !== undefined) {
     return korean;
   }
-  return getJapaneseWord(hanjaHangul);
+  const japanese = await getJapaneseWord(hanjaHangul);
+  if (japanese !== undefined) {
+    return japanese;
+  }
+  return getChineseWord(hanjaHangul);
 }
 
 /**
@@ -732,6 +840,51 @@ export async function getKoreanSiblingsForCharacter(
 }
 
 /**
+ * Chinese counterpart of `getJapaneseSiblings`: words in
+ * `chinese_word_list` that contain the given character, ordered by source
+ * and length. No priority clause: CC-CEDICT carries no frequency data, so
+ * every row's priority is NULL. Returns an empty list for non-CJK heads
+ * (hanja === null).
+ */
+export async function getChineseSiblings(
+  hanja: string | null,
+  reading: string
+): Promise<Array<Word>> {
+  if (hanja == null) {
+    return [];
+  }
+  assertCharacter(hanja);
+  const query = `
+  SELECT hanja, reading, english, priority, source
+    FROM chinese_word_list
+  WHERE hanja LIKE '%${hanja}%' AND reading != '${reading}'
+  ORDER BY ${CHINESE_WORD_LIST_SOURCE_RANK_SQL}, length(reading) LIMIT 30;`;
+  const queryResult = await queryDictionary(query);
+  return unpackChineseWordsFromQuery(queryResult);
+}
+
+/**
+ * Words sharing a character in `chinese_word_list`, with the same
+ * cross-script variant expansion as the Japanese/Korean sibling lookups: a
+ * Korean or Japanese query written in the other script (e.g. shinjitai 国)
+ * still reaches Chinese rows stored under either script, because each entry
+ * is stored twice (traditional and simplified heads). Used by the Korean and
+ * Japanese word views so Chinese siblings appear alongside theirs.
+ */
+export async function getChineseSiblingsForCharacter(
+  hanja: string
+): Promise<Array<Word>> {
+  assertCharacter(hanja);
+  const query = `
+  SELECT hanja, reading, english, priority, source
+    FROM chinese_word_list
+   WHERE ${getKanjiVariantLikeClauses(hanja)}
+   ORDER BY ${CHINESE_WORD_LIST_SOURCE_RANK_SQL}, length(reading) LIMIT 30;`;
+  const queryResult = await queryDictionary(query);
+  return unpackChineseWordsFromQuery(queryResult);
+}
+
+/**
  * The cognate of a word in the other language's dictionary: the word written
  * with the same hanja, converted to the other script (shinjitai ↔
  * traditional). Korean 한국 is stored with traditional hanja 韓國, whose
@@ -740,9 +893,16 @@ export async function getKoreanSiblingsForCharacter(
  * variant conversion), not on the reading — hangul and kana readings are not
  * comparable, but the hanja is shared. Returns undefined when the other
  * dictionary holds no word with that exact hanja.
+ *
+ * Chinese words have no single cognate dictionary: each entry is stored
+ * twice (traditional and simplified heads in the same table), so the
+ * "other script" twin is already part of the word's own row set. For a
+ * Chinese word the cognate lookup instead searches the Korean and Japanese
+ * dictionaries for the head's exact form and its variant form, returning the
+ * first hit.
  */
 export async function getCrossLanguageCognate(
-  lang: "kr" | "jp",
+  lang: WordLanguage,
   hanja: string
 ): Promise<Word | undefined> {
   const variantHanja = mapKanjiVariants(hanja);
@@ -757,14 +917,44 @@ export async function getCrossLanguageCognate(
     const queryResult = await queryDictionary(query);
     return unpackJapaneseWordsFromQuery(queryResult)[0];
   }
-  // Japanese word → Korean cognate.
-  const query = `
-  SELECT hanja, hangul, english, source
-    FROM word_list
-   WHERE hanja = '${variantHanja}'
-   ORDER BY ${WORD_LIST_SOURCE_RANK_SQL}, length(hangul) LIMIT 1;`;
-  const queryResult = await queryDictionary(query);
-  return unpackWordsFromQuery(queryResult)[0];
+  if (lang === "jp") {
+    // Japanese word → Korean cognate.
+    const query = `
+    SELECT hanja, hangul, english, source
+      FROM word_list
+     WHERE hanja = '${variantHanja}'
+     ORDER BY ${WORD_LIST_SOURCE_RANK_SQL}, length(hangul) LIMIT 1;`;
+    const queryResult = await queryDictionary(query);
+    return unpackWordsFromQuery(queryResult)[0];
+  }
+  // Chinese word → Korean or Japanese cognate. The head is stored in either
+  // traditional or simplified form; try both the head itself and its
+  // script-variant form in each dictionary, first hit wins.
+  const candidates =
+    variantHanja === hanja ? [hanja] : [hanja, variantHanja];
+  for (const candidate of candidates) {
+    const koreanQuery = `
+    SELECT hanja, hangul, english, source
+      FROM word_list
+     WHERE hanja = '${candidate}'
+     ORDER BY ${WORD_LIST_SOURCE_RANK_SQL}, length(hangul) LIMIT 1;`;
+    const koreanResult = await queryDictionary(koreanQuery);
+    const korean = unpackWordsFromQuery(koreanResult)[0];
+    if (korean !== undefined) {
+      return korean;
+    }
+    const japaneseQuery = `
+    SELECT hanja, reading, english, priority, source
+      FROM japanese_word_list
+     WHERE hanja = '${candidate}'
+     ORDER BY ${JAPANESE_WORD_LIST_SOURCE_RANK_SQL}, priority DESC, length(reading) LIMIT 1;`;
+    const japaneseResult = await queryDictionary(japaneseQuery);
+    const japanese = unpackJapaneseWordsFromQuery(japaneseResult)[0];
+    if (japanese !== undefined) {
+      return japanese;
+    }
+  }
+  return undefined;
 }
 
 export async function searchForCardWithHanja(
@@ -837,6 +1027,42 @@ export async function searchJapaneseWordWithEnglish(
   ORDER BY ${JAPANESE_WORD_LIST_SOURCE_RANK_SQL};`;
   const results = await queryDictionary(query);
   return unpackJapaneseWordsFromQuery(results);
+}
+
+export async function searchChineseWordWithHanja(
+  searchQuery: string
+): Promise<Array<Word>> {
+  const query = `
+  SELECT hanja, reading, english, priority, source
+  FROM chinese_word_list
+  WHERE hanja LIKE '%${searchQuery}%'
+  ORDER BY ${CHINESE_WORD_LIST_SOURCE_RANK_SQL};`;
+  const results = await queryDictionary(query);
+  return unpackChineseWordsFromQuery(results);
+}
+
+export async function searchChineseWordWithReading(
+  searchQuery: string
+): Promise<Array<Word>> {
+  const query = `
+  SELECT hanja, reading, english, priority, source
+  FROM chinese_word_list
+  WHERE reading LIKE '%${searchQuery}%'
+  ORDER BY ${CHINESE_WORD_LIST_SOURCE_RANK_SQL};`;
+  const results = await queryDictionary(query);
+  return unpackChineseWordsFromQuery(results);
+}
+
+export async function searchChineseWordWithEnglish(
+  searchQuery: string
+): Promise<Array<Word>> {
+  const query = `
+  SELECT hanja, reading, english, priority, source
+  FROM chinese_word_list
+  WHERE english LIKE '%${searchQuery}%'
+  ORDER BY ${CHINESE_WORD_LIST_SOURCE_RANK_SQL};`;
+  const results = await queryDictionary(query);
+  return unpackChineseWordsFromQuery(results);
 }
 
 /**
@@ -913,6 +1139,11 @@ export async function fuzzySearch(searchQuery: string): Promise<Array<Word>> {
   words = words.concat(await searchJapaneseWordWithHanja(searchQuery));
   words = words.concat(await searchJapaneseWordWithReading(searchQuery));
   words = words.concat(await searchJapaneseWordWithEnglish(searchQuery));
+  // Chinese words match on their headword (hanja column, traditional or
+  // simplified) and pinyin (reading column).
+  words = words.concat(await searchChineseWordWithHanja(searchQuery));
+  words = words.concat(await searchChineseWordWithReading(searchQuery));
+  words = words.concat(await searchChineseWordWithEnglish(searchQuery));
   const mappedQuery = mapKanjiVariants(searchQuery);
   if (mappedQuery !== searchQuery) {
     // Additionally search using the variant-mapped query so that e.g. a
@@ -923,12 +1154,15 @@ export async function fuzzySearch(searchQuery: string): Promise<Array<Word>> {
     words = words.concat(await searchJapaneseWordWithHanja(mappedQuery));
     words = words.concat(await searchJapaneseWordWithReading(mappedQuery));
     words = words.concat(await searchJapaneseWordWithEnglish(mappedQuery));
+    words = words.concat(await searchChineseWordWithHanja(mappedQuery));
+    words = words.concat(await searchChineseWordWithReading(mappedQuery));
+    words = words.concat(await searchChineseWordWithEnglish(mappedQuery));
   }
   if (containsHangul(searchQuery)) {
-    // Hangul queries never match Japanese rows directly (they store kana,
-    // not hangul), so resolve the whole word to its Hanja via word_list and
-    // search Japanese rows with the Hanja and its script variant:
-    // 한국 → 韓國 → 韓国.
+    // Hangul queries never match Japanese or Chinese rows directly (they
+    // store kana/pinyin, not hangul), so resolve the whole word to its
+    // Hanja via word_list and search the other dictionaries with the Hanja
+    // and its script variant: 한국 → 韓國 → 韓国 / 韩国.
     const hanjaCandidates = await expandHangulToHanja(searchQuery);
     const alreadySearched = new Set<string>();
     for (const hanja of hanjaCandidates) {
@@ -936,6 +1170,7 @@ export async function fuzzySearch(searchQuery: string): Promise<Array<Word>> {
         if (variant !== searchQuery && !alreadySearched.has(variant)) {
           alreadySearched.add(variant);
           words = words.concat(await searchJapaneseWordWithHanja(variant));
+          words = words.concat(await searchChineseWordWithHanja(variant));
         }
       }
     }
