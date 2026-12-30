@@ -544,6 +544,23 @@ export async function getJapaneseWord(
 }
 
 /**
+ * Word lookup that searches both dictionaries. Card keys (hanja + reading)
+ * are unambiguous — Korean hangul and Japanese kana occupy disjoint Unicode
+ * ranges, so a key can only ever exist in one dictionary — meaning a miss in
+ * one is a safe fallthrough to the other. Used by the card flows, which must
+ * handle decks mixing Korean and Japanese words.
+ */
+export async function getWordInAnyLanguage(
+  hanjaHangul: string
+): Promise<Word | undefined> {
+  const korean = await getWord(hanjaHangul);
+  if (korean !== undefined) {
+    return korean;
+  }
+  return getJapaneseWord(hanjaHangul);
+}
+
+/**
  * Full per-character reading row from `hanja_readings`, used by the word
  * dictionary view to show every column (Korean hangul, Japanese on/kun,
  * Chinese Mandarin, English definition) without hiding anything.
@@ -954,10 +971,12 @@ export async function getCardsForDeck(
   let states: Array<CardReviewStateEntry> = [];
   for (const elem of res.values) {
     let hanjaHangul = `${elem[0]}${elem[1]}`;
-    if (elem[0] === "NULL") {
+    // Words without kanji are stored under the 'NULL' sentinel (current
+    // schema) or a real NULL (databases predating the NOT NULL migration).
+    if (elem[0] === "NULL" || elem[0] === null) {
       hanjaHangul = elem[1];
     }
-    const word = await getWord(hanjaHangul);
+    const word = await getWordInAnyLanguage(hanjaHangul);
     if (word === undefined || word === null) {
       continue;
     }
@@ -994,10 +1013,12 @@ export async function getReviewBatch(
   let states: Array<CardReviewStateEntry> = [];
   for (const elem of res.values) {
     let hanjaHangul = `${elem[0]}${elem[1]}`;
-    if (elem[0] === "NULL") {
+    // Words without kanji are stored under the 'NULL' sentinel (current
+    // schema) or a real NULL (databases predating the NOT NULL migration).
+    if (elem[0] === "NULL" || elem[0] === null) {
       hanjaHangul = elem[1];
     }
-    const word = await getWord(hanjaHangul);
+    const word = await getWordInAnyLanguage(hanjaHangul);
     if (word === undefined) {
       throw new Error("Cound not fetch word.");
     }
@@ -1062,18 +1083,15 @@ export async function addCardToDeck(
   hanja: string | null,
   hangul: string
 ): Promise<void> {
-  let query = `INSERT INTO tags 
-    (hanja, hangul, name)
-    VALUES
-    (NULL, '${hangul}', '${deckName}') ON CONFLICT DO NOTHING;`;
-  if (hanja !== null) {
-    query = `INSERT INTO tags 
+  // `hanja` goes in as the 'NULL' sentinel when the word has no kanji (the
+  // column is NOT NULL, so a bare SQL NULL would be rejected); see
+  // buildHanjaString. Japanese words with NULL kanji take the same path.
+  const query = `INSERT INTO tags 
     (hanja, hangul, name)
     VALUES
     (${buildHanjaString(
       hanja
     )}, '${hangul}', '${deckName}') ON CONFLICT DO NOTHING;`;
-  }
   const res = await queryDictionary(query);
   if (res.error !== undefined) {
     throw new Error(res.error);
@@ -1085,10 +1103,14 @@ export async function removeCardFromDeck(
   hanja: string | null,
   hangul: string
 ): Promise<void> {
+  // Match the stored hanja column: the 'NULL' sentinel on current databases,
+  // or a real NULL on databases predating the NOT NULL migration.
+  const hanjaMatch =
+    hanja === null
+      ? "(hanja IS NULL OR hanja = 'NULL')"
+      : `hanja = '${hanja}'`;
   const query = `DELETE FROM tags 
-    WHERE ${buildHanjaString(
-      hanja
-    )} AND hangul = '${hangul}' AND name = '${deckName}';`;
+    WHERE ${hanjaMatch} AND hangul = '${hangul}' AND name = '${deckName}';`;
   const res = await queryDictionary(query);
   if (res.error !== undefined) {
     throw new Error(res.error);
