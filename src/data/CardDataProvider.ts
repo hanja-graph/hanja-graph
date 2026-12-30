@@ -885,76 +885,77 @@ export async function getChineseSiblingsForCharacter(
 }
 
 /**
- * The cognate of a word in the other language's dictionary: the word written
- * with the same hanja, converted to the other script (shinjitai ↔
- * traditional). Korean 한국 is stored with traditional hanja 韓國, whose
- * variant form 韓国 is the Japanese word かんこく "Korea"; the lookup runs in
- * reverse for Japanese words. Matching is on the exact hanja string (after
- * variant conversion), not on the reading — hangul and kana readings are not
- * comparable, but the hanja is shared. Returns undefined when the other
+ * The best cognate for one exact hanja form in one target dictionary: the
+ * word written with the same hanja, converted to the target script
+ * (shinjitai ↔ traditional). Matching is on the exact hanja string (after
+ * variant conversion), not on the reading — hangul, kana, and pinyin readings
+ * are not comparable, but the hanja is shared. Returns undefined when the
  * dictionary holds no word with that exact hanja.
- *
- * Chinese words have no single cognate dictionary: each entry is stored
- * twice (traditional and simplified heads in the same table), so the
- * "other script" twin is already part of the word's own row set. For a
- * Chinese word the cognate lookup instead searches the Korean and Japanese
- * dictionaries for the head's exact form and its variant form, returning the
- * first hit.
  */
-export async function getCrossLanguageCognate(
+async function findCognateIn(
   lang: WordLanguage,
   hanja: string
 ): Promise<Word | undefined> {
-  const variantHanja = mapKanjiVariants(hanja);
   if (lang === "kr") {
-    // Korean word → Japanese cognate: exact hanja match in the other
-    // dictionary, most curated and most common reading first.
-    const query = `
-    SELECT hanja, reading, english, priority, source
-      FROM japanese_word_list
-     WHERE hanja = '${variantHanja}'
-     ORDER BY ${JAPANESE_WORD_LIST_SOURCE_RANK_SQL}, priority DESC, length(reading) LIMIT 1;`;
-    const queryResult = await queryDictionary(query);
-    return unpackJapaneseWordsFromQuery(queryResult)[0];
-  }
-  if (lang === "jp") {
-    // Japanese word → Korean cognate.
     const query = `
     SELECT hanja, hangul, english, source
       FROM word_list
-     WHERE hanja = '${variantHanja}'
+     WHERE hanja = '${hanja}'
      ORDER BY ${WORD_LIST_SOURCE_RANK_SQL}, length(hangul) LIMIT 1;`;
     const queryResult = await queryDictionary(query);
     return unpackWordsFromQuery(queryResult)[0];
   }
-  // Chinese word → Korean or Japanese cognate. The head is stored in either
-  // traditional or simplified form; try both the head itself and its
-  // script-variant form in each dictionary, first hit wins.
-  const candidates =
-    variantHanja === hanja ? [hanja] : [hanja, variantHanja];
-  for (const candidate of candidates) {
-    const koreanQuery = `
-    SELECT hanja, hangul, english, source
-      FROM word_list
-     WHERE hanja = '${candidate}'
-     ORDER BY ${WORD_LIST_SOURCE_RANK_SQL}, length(hangul) LIMIT 1;`;
-    const koreanResult = await queryDictionary(koreanQuery);
-    const korean = unpackWordsFromQuery(koreanResult)[0];
-    if (korean !== undefined) {
-      return korean;
-    }
-    const japaneseQuery = `
+  if (lang === "jp") {
+    const query = `
     SELECT hanja, reading, english, priority, source
       FROM japanese_word_list
-     WHERE hanja = '${candidate}'
+     WHERE hanja = '${hanja}'
      ORDER BY ${JAPANESE_WORD_LIST_SOURCE_RANK_SQL}, priority DESC, length(reading) LIMIT 1;`;
-    const japaneseResult = await queryDictionary(japaneseQuery);
-    const japanese = unpackJapaneseWordsFromQuery(japaneseResult)[0];
-    if (japanese !== undefined) {
-      return japanese;
+    const queryResult = await queryDictionary(query);
+    return unpackJapaneseWordsFromQuery(queryResult)[0];
+  }
+  const query = `
+  SELECT hanja, reading, english, priority, source
+    FROM chinese_word_list
+   WHERE hanja = '${hanja}'
+   ORDER BY ${CHINESE_WORD_LIST_SOURCE_RANK_SQL}, length(reading) LIMIT 1;`;
+  const queryResult = await queryDictionary(query);
+  return unpackChineseWordsFromQuery(queryResult)[0];
+}
+
+/**
+ * The cognates of a word in EVERY other language's dictionary: the words
+ * written with the same hanja, converted to each other script (shinjitai ↔
+ * traditional). Korean 한국 is stored with traditional hanja 韓國, whose
+ * variant form 韓国 is the Japanese word かんこく "Korea"; the lookup runs in
+ * reverse for Japanese words, and both Korean and Japanese are searched for a
+ * Chinese head (stored in either script, so the head itself and its variant
+ * form are both tried). Matching is on the exact hanja string (after variant
+ * conversion), not on the reading. Returns one cognate per other language
+ * that has a word with that exact hanja, in a stable language order.
+ */
+export async function getCrossLanguageCognates(
+  lang: WordLanguage,
+  hanja: string
+): Promise<Array<Word>> {
+  const variantHanja = mapKanjiVariants(hanja);
+  // Chinese heads are stored in either traditional or simplified form; try
+  // both the head itself and its script-variant form in each dictionary.
+  const candidates =
+    variantHanja === hanja ? [hanja] : [hanja, variantHanja];
+  const otherLangs: Array<WordLanguage> =
+    lang === "kr" ? ["jp", "cn"] : lang === "jp" ? ["kr", "cn"] : ["kr", "jp"];
+  const cognates: Array<Word> = [];
+  for (const other of otherLangs) {
+    for (const candidate of candidates) {
+      const cognate = await findCognateIn(other, candidate);
+      if (cognate !== undefined) {
+        cognates.push(cognate);
+        break;
+      }
     }
   }
-  return undefined;
+  return cognates;
 }
 
 export async function searchForCardWithHanja(

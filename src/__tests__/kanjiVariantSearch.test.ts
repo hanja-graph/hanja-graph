@@ -143,10 +143,10 @@ test("the Korean word page's Japanese siblings are reachable from the seeds", ()
 });
 
 test("the cognate lookup chain 한국 ↔ 韓国 exists in both seeds", () => {
-  // Regression guard for getCrossLanguageCognate: the definition-table cognate
-  // row. It matches on the EXACT hanja string after variant conversion, so the
-  // Korean seed's traditional 韓國 must map to a Japanese row whose hanja is
-  // exactly the shinjitai 韓国, and vice versa.
+  // Regression guard for getCrossLanguageCognates: the definition-table
+  // cognate rows. They match on the EXACT hanja string after variant
+  // conversion, so the Korean seed's traditional 韓國 must map to a Japanese
+  // row whose hanja is exactly the shinjitai 韓国, and vice versa.
   const krdict = readFileSync(
     fileURLToPath(
       new URL("../assets/sources/krdict/word_list.sql", import.meta.url)
@@ -169,4 +169,29 @@ test("the cognate lookup chain 한국 ↔ 韓国 exists in both seeds", () => {
   expect(krdict).toContain("('韓國', '한국', 'Korea'");
   // The two dictionaries therefore share the cognate chain through the exact
   // hanja match, not through reading comparison.
+});
+
+test("the cognate chain 한국 ↔ 韓國/韩国 exists in the Chinese seed", () => {
+  // The Chinese dictionary stores each entry twice (traditional and
+  // simplified heads sharing the pinyin), so a Korean or Japanese cognate
+  // lookup reaches the Chinese row through either script form.
+  const cedict = readFileSync(
+    fileURLToPath(
+      new URL(
+        "../assets/sources/cedict/chinese_word_list.sql",
+        import.meta.url
+      )
+    ),
+    "utf-8"
+  );
+  // The traditional head matches the Korean seed's exact hanja 韓國 ...
+  expect(cedict).toContain("('韓國', 'Han2 guo2',");
+  // ... and the simplified head is the simplified-script twin 韩国.
+  expect(cedict).toContain("('韩国', 'Han2 guo2',");
+  // Both forms share the same pinyin reading, so they unpack as one word.
+  // The Korean→Chinese cognate lookup tries the head 韓國 first (exact
+  // match on the traditional row); the Japanese→Chinese lookup tries
+  // 韓国 first (miss) then 韓國 (hit), since 韓 has no shinjitai variant
+  // in the map.
+  expect(mapKanjiVariants("韓國")).toBe("韓国");
 });
