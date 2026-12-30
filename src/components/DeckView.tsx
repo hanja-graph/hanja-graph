@@ -33,7 +33,7 @@ function DeckTable(props: {
                 entry.word.hanja,
                 entry.word.hangul,
                 entry.word.english,
-                <Link to={`/card/${entry.word.hanjaHangul}`}> card </Link>,
+                <Link to={`/card/kr/${entry.word.hanjaHangul}`}> card </Link>,
                 <button
                   onClick={() => {
                     if (props.deckName !== undefined) {

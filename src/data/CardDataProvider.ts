@@ -382,6 +382,58 @@ export async function getWord(hanjahangul: string): Promise<Word | undefined> {
   return results[0];
 }
 
+/**
+ * Single-word lookup for Japanese vocabulary, mirroring `getWord` for Korean.
+ * Japanese words live in `japanese_word_list` keyed on (hanja, reading); the
+ * lookup key is the word's `hanjaHangul` (hanja + kana reading, or the kana
+ * reading alone when the word is written without kanji, e.g. あさって).
+ */
+export async function getJapaneseWord(
+  hanjaHangul: string
+): Promise<Word | undefined> {
+  const query = `SELECT hanja, reading, english, priority
+    FROM japanese_word_list
+    WHERE hanja || reading = '${hanjaHangul}' OR hanja IS NULL AND reading = '${hanjaHangul}';`;
+  const queryResult = await queryDictionary(query);
+  const results = unpackJapaneseWordsFromQuery(queryResult);
+  return results[0];
+}
+
+/**
+ * Full per-character reading row from `hanja_readings`, used by the word
+ * dictionary view to show every column (Korean hangul, Japanese on/kun,
+ * Chinese Mandarin, English definition) without hiding anything.
+ */
+export interface HanjaReadingInfo {
+  readonly koreanHangul: string | null;
+  readonly japaneseOn: string | null;
+  readonly japaneseKun: string | null;
+  readonly chineseMandarin: string | null;
+  readonly definition: string | null;
+}
+
+export async function getHanjaReadingInfo(
+  hanja: string
+): Promise<HanjaReadingInfo | undefined> {
+  assertCharacter(hanja);
+  const codepoint =
+    "U+" + hanja.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0");
+  const query = `SELECT korean_hangul, japanese_on, japanese_kun, chinese_mandarin, definition FROM hanja_readings WHERE codepoint = '${codepoint}'`;
+  const result = await queryDictionary(query);
+  if (result.values.length === 0) {
+    return undefined;
+  }
+  const [koreanHangul, japaneseOn, japaneseKun, chineseMandarin, definition] =
+    result.values[0];
+  return {
+    koreanHangul: koreanHangul ?? null,
+    japaneseOn: japaneseOn ?? null,
+    japaneseKun: japaneseKun ?? null,
+    chineseMandarin: chineseMandarin ?? null,
+    definition: definition ?? null,
+  };
+}
+
 export async function getEnglishDefinitionForHanja(
   hanja: string
 ): Promise<string | undefined> {
@@ -428,6 +480,28 @@ export async function getSiblings(
     }
   }
   return siblings;
+}
+
+/**
+ * Japanese counterpart of `getSiblings`: words in `japanese_word_list` that
+ * contain the given kanji character, ordered by commonness (priority) and
+ * length. Returns an empty list for native-only words (hanja === null).
+ */
+export async function getJapaneseSiblings(
+  hanja: string | null,
+  reading: string
+): Promise<Array<Word>> {
+  if (hanja == null) {
+    return [];
+  }
+  assertCharacter(hanja);
+  const query = `
+  SELECT hanja, reading, english, priority
+    FROM japanese_word_list
+  WHERE hanja LIKE '%${hanja}%' AND reading != '${reading}'
+  ORDER BY priority DESC, length(reading) LIMIT 30;`;
+  const queryResult = await queryDictionary(query);
+  return unpackJapaneseWordsFromQuery(queryResult);
 }
 
 export async function searchForCardWithHanja(
