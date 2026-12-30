@@ -3,6 +3,7 @@
   "homepage": "https://hanja-graph.github.io",
   "private": true,
   "version": "0.0.0",
+  "type": "module",
   "scripts": {
     "dev": "vite --host",
     "build": "tsc && vite build",
@@ -12,19 +13,19 @@
   },
   "dependencies": {
     "@sqlite.org/sqlite-wasm": "3.55.0-build1",
-    "react": "^18.2.0",
-    "react-dom": "^18.2.0",
-    "react-router-dom": "^6.6.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-router-dom": "^7.18.8",
     "reactjs-popup": "^2.0.5"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
-    "@types/react": "^18.0.15",
-    "@types/react-dom": "^18.0.6",
-    "@vitejs/plugin-react": "^3.0.0",
-    "typescript": "^7.0.2",
-    "vite": "^4.0.3",
-    "vite-plugin-mkcert": "^1.10.1",
-    "vitest": "^3.2.7"
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.4.0",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6",
+    "vite-plugin-mkcert": "^2.1.0",
+    "vitest": "^5.1.2"
   }
 }
