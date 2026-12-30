@@ -368,12 +368,9 @@ export default function WordView(props: WordViewProps) {
               </ul>
             </td>
           </tr>
-          {word.priority !== undefined && (
-            <tr>
-              <td className="label">priority</td>
-              <td>{word.priority}</td>
-            </tr>
-          )}
+          {/* Note: `priority` is deliberately not displayed. It is an internal
+              commonness score used to rank search results; it has no meaning
+              for a reader looking a word up in the dictionary. */}
         </tbody>
       </table>
 
