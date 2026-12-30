@@ -329,7 +329,6 @@ export default function WordView(props: WordViewProps) {
 
       {characters.length > 0 && (
         <div>
-          <h3>Characters</h3>
           {characters.map((detail) => (
             <div key={detail.character}>
               <h4>
