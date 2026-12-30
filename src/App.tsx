@@ -92,33 +92,32 @@ export default function App() {
 }
 
 function Layout() {
-  const [sidebarOpen, setSideBarOpen] = useState(false);
   return (
     <div>
-      <button onClick={() => setSideBarOpen(!sidebarOpen)}>
-        {sidebarOpen ? "⦀" : "☰"}
-      </button>
-      <nav hidden={!sidebarOpen}>
-        <ul>
-          <li>
-            <Link to="/search">Search</Link>
-          </li>
-          <li>
-            <Link to="/decks">Decks</Link>
-          </li>
-          <li>
-            <Link to="/sync">Sync</Link>
-          </li>
-          <li>
-            <Link to="/about">About</Link>
-          </li>
-          <div hidden={!debug}>
-            <li>
-              <Link to="/db">Database</Link>
-            </li>
-          </div>
-        </ul>
-      </nav>
+      <header className="app-header">
+        <Link to="/search" className="app-title">
+          漢字地図
+        </Link>
+        <nav className="app-nav">
+          <Link to="/search" title="Search">
+            🔍<span className="app-nav-label"> Search</span>
+          </Link>
+          <Link to="/decks" title="Decks">
+            📚<span className="app-nav-label"> Decks</span>
+          </Link>
+          <Link to="/sync" title="Sync">
+            🔄<span className="app-nav-label"> Sync</span>
+          </Link>
+          <Link to="/about" title="About">
+            ℹ️<span className="app-nav-label"> About</span>
+          </Link>
+          {debug && (
+            <Link to="/db" title="Database">
+              🗄<span className="app-nav-label"> Database</span>
+            </Link>
+          )}
+        </nav>
+      </header>
       <div>
         <Outlet />
       </div>

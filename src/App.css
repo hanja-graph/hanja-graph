@@ -28,6 +28,38 @@
   color: #61dafb;
 }
 
+/* The app header: the project title (漢字地図) on the left with a
+   horizontal row of glyph nav links to its right, replacing the old
+   hamburger toggle. Deliberately not reusing the CRA-default .App-header
+   class, which is a full-viewport dark hero panel. */
+.app-header {
+  display: flex;
+  align-items: baseline;
+  gap: 1.5em;
+  flex-wrap: wrap;
+  padding: 0.3em 0.5em;
+  border-bottom: 1px solid #ddd;
+  margin-bottom: 0.5em;
+}
+.app-title {
+  font-size: 1.2em;
+  font-weight: bold;
+  text-decoration: none;
+  color: inherit;
+}
+.app-nav {
+  display: flex;
+  gap: 1em;
+  flex-wrap: wrap;
+}
+.app-nav a {
+  text-decoration: none;
+  color: inherit;
+}
+.app-nav a:hover {
+  text-decoration: underline;
+}
+
 @keyframes App-logo-spin {
   from {
     transform: rotate(0deg);
@@ -66,6 +98,10 @@ li { padding: 10px 0px 0px; }
   vertical-align: top;
   padding: 4px 12px 4px 4px;
   white-space: nowrap;
+  /* `width: 1%` makes the auto-layout table shrink this column down to
+     its widest label; the value column (which absorbs the leftover
+     width) keeps the table full-width. */
+  width: 1%;
 }
 .dict-table td:not(.label) {
   text-align: left;
@@ -81,9 +117,16 @@ li { padding: 10px 0px 0px; }
 }
 
 /* Search results stretch to the full window width like the word-page
-   tables. */
+   tables. Fixed layout lets us cap the 漢字/読 columns instead of letting
+   extreme readings (long katakana terms, full Korean phrases) stretch the
+   table past the window; longer content wraps inside the cap. */
 .search-table {
   width: 100%;
+  table-layout: fixed;
+}
+.search-table td:nth-child(-n + 2) {
+  width: 10em;
+  overflow-wrap: anywhere;
 }
 
 /* The word-page heading row: the dictionary heading plus a compact
