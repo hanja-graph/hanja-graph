@@ -49,6 +49,43 @@ interface WordViewProps {
   readonly word: string;
 }
 
+/** How many sibling words are shown before the list collapses. */
+const SIBLINGS_COLLAPSED_COUNT = 3;
+
+/**
+ * Renders a list of sibling words sharing a character. Only the first few
+ * entries are shown at first; a "more" button expands the list to the rest
+ * (and "less" collapses it again). Sibling lists can run to hundreds of
+ * entries, so this keeps the page scannable.
+ */
+function SiblingList(props: { siblings: Array<Word>; lang: "kr" | "jp" }) {
+  const [expanded, setExpanded] = useState(false);
+  const visible = expanded
+    ? props.siblings
+    : props.siblings.slice(0, SIBLINGS_COLLAPSED_COUNT);
+  const hidden = props.siblings.length - visible.length;
+  return (
+    <div>
+      <ul>
+        {visible.map((sibling, i) => (
+          <li key={i}>
+            <Link to={`/word/${props.lang}/${sibling.hanjaHangul}`}>
+              {sibling.hanja ?? ""} {sibling.hangul}
+            </Link>
+            {" — "}
+            {sibling.english}
+          </li>
+        ))}
+      </ul>
+      {hidden > 0 && (
+        <button className="more-button" onClick={() => setExpanded(!expanded)}>
+          {expanded ? "less" : `more (${hidden})`}
+        </button>
+      )}
+    </div>
+  );
+}
+
 /**
  * Renders the english gloss section of the definition table as a single row:
  * the label cell reads 英語, and the value cell lists each unique gloss
@@ -285,17 +322,7 @@ export default function WordView(props: WordViewProps) {
                     {props.lang === "jp" ? "Japanese" : "Korean"} words sharing{" "}
                     {detail.character}:
                   </p>
-                  <ul>
-                    {detail.siblings.map((sibling, i) => (
-                      <li key={i}>
-                        <Link to={`/word/${props.lang}/${sibling.hanjaHangul}`}>
-                          {sibling.hanja ?? ""} {sibling.hangul}
-                        </Link>
-                        {" — "}
-                        {sibling.english}
-                      </li>
-                    ))}
-                  </ul>
+                  <SiblingList siblings={detail.siblings} lang={props.lang} />
                 </div>
               )}
               {crossSiblingsWithoutCognate(detail).length > 0 && (
@@ -304,21 +331,10 @@ export default function WordView(props: WordViewProps) {
                     {detail.crossLang === "jp" ? "Japanese" : "Korean"} words
                     sharing {detail.character}:
                   </p>
-                  <ul>
-                    {crossSiblingsWithoutCognate(detail).map(
-                      (sibling, i) => (
-                        <li key={i}>
-                          <Link
-                            to={`/word/${detail.crossLang}/${sibling.hanjaHangul}`}
-                          >
-                            {sibling.hanja ?? ""} {sibling.hangul}
-                          </Link>
-                          {" — "}
-                          {sibling.english}
-                        </li>
-                      )
-                    )}
-                  </ul>
+                  <SiblingList
+                    siblings={crossSiblingsWithoutCognate(detail)}
+                    lang={detail.crossLang}
+                  />
                 </div>
               )}
             </div>

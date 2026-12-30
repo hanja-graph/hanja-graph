@@ -70,6 +70,13 @@ li { padding: 10px 0px 0px; }
   padding: 4px 4px 4px 12px;
 }
 
+/* The "more"/"less" toggle on collapsed sibling lists: override the huge
+   global button font so it reads as a compact control. */
+.more-button {
+  font-size: 0.8em;
+  padding: 2px 10px;
+}
+
 buttons { 
   width: 100%;
   table-layout: fixed;
