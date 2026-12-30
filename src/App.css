@@ -86,6 +86,33 @@ li { padding: 10px 0px 0px; }
   width: 100%;
 }
 
+/* The word-page heading row: the dictionary heading plus a compact
+   control for adding the word to a study deck. The global button/input
+   fonts are huge, so both controls opt back down to body size. */
+.word-heading {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.word-heading h2 {
+  margin: 0;
+}
+.add-to-deck {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 0.8em;
+}
+.add-to-deck input {
+  font-size: 1em;
+  padding: 2px 6px;
+  width: 8em;
+}
+.deck-added {
+  color: #2a7f2a;
+}
+
 buttons { 
   width: 100%;
   table-layout: fixed;

@@ -10,6 +10,7 @@ import {
   getJapaneseSiblingsForCharacter,
   getKoreanSiblingsForCharacter,
   getCrossLanguageCognate,
+  addCardToDeck,
   Word,
 } from "../data/CardDataProvider";
 import { romajiListToKana } from "../data/romajiToKana";
@@ -137,6 +138,8 @@ export default function WordView(props: WordViewProps) {
   const [cognate, setCognate] = useState<Word | undefined>(undefined);
   const [characters, setCharacters] = useState<Array<CharacterDetail>>([]);
   const [loading, setLoading] = useState(true);
+  const [deckName, setDeckName] = useState("default");
+  const [addedToDeck, setAddedToDeck] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -144,6 +147,7 @@ export default function WordView(props: WordViewProps) {
     setWord(undefined);
     setCognate(undefined);
     setCharacters([]);
+    setAddedToDeck(false);
     const load = async () => {
       try {
         const found =
@@ -232,11 +236,41 @@ export default function WordView(props: WordViewProps) {
 
   return (
     <div>
-      <h2>
-        {word.hanja ?? ""}
-        {word.hanja !== null && reading ? " " : ""}
-        {reading ?? ""}
-      </h2>
+      <div className="word-heading">
+        <h2>
+          {word.hanja ?? ""}
+          {word.hanja !== null && reading ? " " : ""}
+          {reading ?? ""}
+        </h2>
+        {/* Decks are resolved through the Korean word list, so only Korean
+            words can become study cards — Japanese words get no control,
+            matching the old search-view "+" column. */}
+        {!word.isJapanese && (
+          <div className="add-to-deck">
+            <input
+              type="text"
+              value={deckName}
+              placeholder="deck name"
+              onChange={(e) => {
+                setDeckName(e.target.value);
+                setAddedToDeck(false);
+              }}
+            />
+            <button
+              className="more-button"
+              disabled={deckName.length === 0}
+              onClick={() => {
+                addCardToDeck(deckName, word.hanja, word.hangul).then(() => {
+                  setAddedToDeck(true);
+                });
+              }}
+            >
+              add
+            </button>
+            {addedToDeck && <span className="deck-added">added ✓</span>}
+          </div>
+        )}
+      </div>
       <table className="dict-table">
         <tbody>
           <tr>
