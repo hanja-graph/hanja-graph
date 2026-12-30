@@ -50,6 +50,26 @@ input {
 
 li { padding: 10px 0px 0px; }
 
+/* Dictionary tables on the word page: label cells are visually distinct
+   from the information cells beside them — smaller, muted, right-aligned,
+   and top-aligned so multi-line values line up with their label. */
+.dict-table {
+  border-collapse: collapse;
+}
+.dict-table td.label {
+  font-size: 0.8em;
+  color: #666;
+  text-align: right;
+  vertical-align: top;
+  padding: 4px 12px 4px 4px;
+  white-space: nowrap;
+}
+.dict-table td:not(.label) {
+  text-align: left;
+  vertical-align: top;
+  padding: 4px 4px 4px 12px;
+}
+
 buttons { 
   width: 100%;
   table-layout: fixed;

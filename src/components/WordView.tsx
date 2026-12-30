@@ -78,7 +78,7 @@ function renderEnglishGlosses(word: Word) {
 
   return (
     <tr>
-      <td>英語</td>
+      <td className="label">英語</td>
       <td>
         <ul>
           {bullets.map((bullet, index) => (
@@ -200,25 +200,25 @@ export default function WordView(props: WordViewProps) {
         {word.hanja !== null && reading ? " " : ""}
         {reading ?? ""}
       </h2>
-      <table>
+      <table className="dict-table">
         <tbody>
           <tr>
-            <td>言語</td>
+            <td className="label">言語</td>
             <td>{props.lang === "jp" ? "日本" : "韓"}</td>
           </tr>
           {word.hanja !== null && (
             <tr>
-              <td>漢字</td>
+              <td className="label">漢字</td>
               <td>{word.hanja}</td>
             </tr>
           )}
           <tr>
-            <td>{word.isJapanese ? "よみ" : "한글"}</td>
+            <td className="label">{word.isJapanese ? "よみ" : "한글"}</td>
             <td>{reading}</td>
           </tr>
           {cognate && (
             <tr>
-              <td>同根語 ({props.lang === "jp" ? "韓" : "日本"})</td>
+              <td className="label">同根語 ({props.lang === "jp" ? "韓" : "日本"})</td>
               <td>
                 <Link
                   to={`/word/${props.lang === "jp" ? "kr" : "jp"}/${cognate.hanjaHangul}`}
@@ -233,7 +233,7 @@ export default function WordView(props: WordViewProps) {
           {renderEnglishGlosses(word)}
           {word.priority !== undefined && (
             <tr>
-              <td>priority</td>
+              <td className="label">priority</td>
               <td>{word.priority}</td>
             </tr>
           )}
@@ -251,29 +251,29 @@ export default function WordView(props: WordViewProps) {
                   ? ` (${detail.info.koreanHangul})`
                   : ""}
               </h4>
-              <table>
+              <table className="dict-table">
                 <tbody>
                   {detail.info?.japaneseOn && (
                     <tr>
-                      <td>japanese on-yomi</td>
+                      <td className="label">音読み</td>
                       <td>{romajiListToKana(detail.info.japaneseOn, true)}</td>
                     </tr>
                   )}
                   {detail.info?.japaneseKun && (
                     <tr>
-                      <td>japanese kun-yomi</td>
+                      <td className="label">訓読み</td>
                       <td>{romajiListToKana(detail.info.japaneseKun, false)}</td>
                     </tr>
                   )}
                   {detail.info?.chineseMandarin && (
                     <tr>
-                      <td>chinese (mandarin)</td>
+                      <td className="label">漢語</td>
                       <td>{detail.info.chineseMandarin}</td>
                     </tr>
                   )}
                   {detail.info?.definition && (
                     <tr>
-                      <td>definition</td>
+                      <td className="label">定義</td>
                       <td>{detail.info.definition}</td>
                     </tr>
                   )}
