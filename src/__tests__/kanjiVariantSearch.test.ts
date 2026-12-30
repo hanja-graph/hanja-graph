@@ -3,6 +3,7 @@ import { fileURLToPath } from "url";
 import { expect, test } from "vitest";
 import {
   containsHangul,
+  getKanjiVariantLikeClauses,
   mapKanjiVariants,
 } from "../data/CardDataProvider.js";
 import { KANJI_VARIANT_PAIRS } from "../data/kanjiVariantMap.js";
@@ -94,4 +95,49 @@ test("shipped seeds contain the 한국 → 韓國 → 韓国 chain", () => {
   // so hangul expansion + variant mapping is what connects the two.
   expect(jmdict).toContain("('韓国', 'かんこく',");
   expect(mapKanjiVariants("韓國")).toBe("韓国");
+});
+
+test("getKanjiVariantLikeClauses matches both script variants of a character", () => {
+  // The per-character sibling lookups (WordView, CardView) build their LIKE
+  // conditions with this helper; 國 must reach both traditional and
+  // shinjitai rows.
+  const clauses = getKanjiVariantLikeClauses("國");
+  expect(clauses).toContain("hanja LIKE '%國%'");
+  expect(clauses).toContain("hanja LIKE '%国%'");
+  // A character with no variant produces a single clause.
+  expect(getKanjiVariantLikeClauses("人")).toBe("hanja LIKE '%人%'");
+});
+
+test("the Korean word page's Japanese siblings are reachable from the seeds", () => {
+  // Regression guard for WordView(lang="kr"): looking up the Korean word
+  // 한국 (hanja 韓國) must surface the Japanese twin 韓国 per character.
+  // The lookup expands each character of 韓國 through mapKanjiVariants
+  // (韓 → 韓, 國 → 国) and LIKE-matches japanese_word_list, so the jmdict
+  // seed row for 韓国 must contain those expanded characters.
+  const krdict = readFileSync(
+    fileURLToPath(
+      new URL("../assets/sources/krdict/word_list.sql", import.meta.url)
+    ),
+    "utf-8"
+  );
+  const jmdict = readFileSync(
+    fileURLToPath(
+      new URL("../assets/sources/jmdict/japanese_word_list.sql", import.meta.url)
+    ),
+    "utf-8"
+  );
+  expect(krdict).toContain("('韓國', '한국', 'Korea'");
+  // Every character of the Korean word's hanja expands to a form that
+  // appears in the Japanese seed's 韓国 row.
+  const hanja = "韓國";
+  const expanded = Array.from(hanja).map(mapKanjiVariants);
+  expect(expanded).toEqual(["韓", "国"]);
+  expect(jmdict).toContain(`('${expanded.join("")}', 'かんこく',`);
+  // And the LIKE clauses built for each character match that row: the
+  // clause references the expanded character, and the row's hanja contains it.
+  const rowHanja = expanded.join("");
+  for (const ch of expanded) {
+    expect(getKanjiVariantLikeClauses(ch)).toContain(`hanja LIKE '%${ch}%'`);
+    expect(rowHanja).toContain(ch);
+  }
 });

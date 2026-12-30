@@ -7,6 +7,8 @@ import {
   HanjaReadingInfo,
   getSiblings,
   getJapaneseSiblings,
+  getJapaneseSiblingsForCharacter,
+  getKoreanSiblingsForCharacter,
   Word,
 } from "../data/CardDataProvider";
 
@@ -22,12 +24,19 @@ import {
  * (Korean), "jp" in `japanese_word_list` (Japanese). `word` is the word's
  * `hanjaHangul` key (hanja + reading, or the reading alone for native-only
  * words).
+ *
+ * Per character, the page lists siblings from BOTH dictionaries: the
+ * same-language dictionary the word came from, plus the other language's
+ * dictionary (cross-script variant expansion so e.g. Korean 韓/國 reaches
+ * Japanese 韓国). Nothing is hidden on this view.
  */
 
 interface CharacterDetail {
   readonly character: string;
   readonly info: HanjaReadingInfo | undefined;
   readonly siblings: Array<Word>;
+  readonly crossSiblings: Array<Word>;
+  readonly crossLang: "kr" | "jp";
 }
 
 interface WordViewProps {
@@ -58,16 +67,25 @@ export default function WordView(props: WordViewProps) {
         if (found && found.hanja !== null) {
           const details: Array<CharacterDetail> = [];
           for (const character of Array.from(found.hanja)) {
-            const [info, siblings] = await Promise.all([
+            const [info, siblings, crossSiblings] = await Promise.all([
               getHanjaReadingInfo(character),
               props.lang === "jp"
                 ? getJapaneseSiblings(character, found.reading ?? found.hangul)
                 : getSiblings(character, found.hangul),
+              props.lang === "jp"
+                ? getKoreanSiblingsForCharacter(character)
+                : getJapaneseSiblingsForCharacter(character),
             ]);
             if (cancelled) {
               return;
             }
-            details.push({ character: character, info: info, siblings: siblings });
+            details.push({
+              character: character,
+              info: info,
+              siblings: siblings,
+              crossSiblings: crossSiblings,
+              crossLang: props.lang === "jp" ? "kr" : "jp",
+            });
           }
           setCharacters(details);
         }
@@ -102,7 +120,6 @@ export default function WordView(props: WordViewProps) {
   }
 
   const reading = word.isJapanese ? word.reading : word.hangul;
-  const script = word.isJapanese ? "jp" : "kr";
 
   return (
     <div>
@@ -190,11 +207,35 @@ export default function WordView(props: WordViewProps) {
               </table>
               {detail.siblings.length > 0 && (
                 <div>
-                  <p>Words sharing {detail.character}:</p>
+                  <p>
+                    {props.lang === "jp" ? "Japanese" : "Korean"} words sharing{" "}
+                    {detail.character}:
+                  </p>
                   <ul>
                     {detail.siblings.map((sibling, i) => (
                       <li key={i}>
-                        <Link to={`/word/${script}/${sibling.hanjaHangul}`}>
+                        <Link to={`/word/${props.lang}/${sibling.hanjaHangul}`}>
+                          {sibling.hanja ?? ""} {sibling.hangul}
+                        </Link>
+                        {" — "}
+                        {sibling.english}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              {detail.crossSiblings.length > 0 && (
+                <div>
+                  <p>
+                    {detail.crossLang === "jp" ? "Japanese" : "Korean"} words
+                    sharing {detail.character}:
+                  </p>
+                  <ul>
+                    {detail.crossSiblings.map((sibling, i) => (
+                      <li key={i}>
+                        <Link
+                          to={`/word/${detail.crossLang}/${sibling.hanjaHangul}`}
+                        >
                           {sibling.hanja ?? ""} {sibling.hangul}
                         </Link>
                         {" — "}

@@ -650,31 +650,68 @@ export async function getJapaneseSiblings(
 }
 
 /**
+ * Builds the SQL `LIKE` conditions that match a kanji character across
+ * script variants: the character itself plus its shinjitai/traditional
+ * counterpart (e.g. 國 also matches 国). Pure, so it is exported for tests.
+ */
+export function getKanjiVariantLikeClauses(hanja: string): string {
+  const variants = new Set<string>([hanja]);
+  variants.add(mapKanjiVariants(hanja));
+  return Array.from(variants)
+    .map((variant) => `hanja LIKE '%${variant}%'`)
+    .join(" OR ");
+}
+
+/**
  * Japanese words sharing a kanji character, with cross-script variant
  * expansion. Korean hanja are stored in traditional form (e.g. 韓國) while
  * Japanese vocabulary uses shinjitai (e.g. 韓国), so a plain `LIKE` on one
  * form silently misses the other. This expands the search through
  * `mapKanjiVariants` so a traditional character also reaches shinjitai rows
  * (and vice versa). It is the cross-language sibling lookup used by the card
- * view; unlike `getJapaneseSiblings` it takes no reading to exclude, because
- * the Korean card word never appears in `japanese_word_list`.
+ * view and the Korean word view; unlike `getJapaneseSiblings` it takes no
+ * reading to exclude, because the Korean card word never appears in
+ * `japanese_word_list`.
  */
 export async function getJapaneseSiblingsForCharacter(
   hanja: string
 ): Promise<Array<Word>> {
   assertCharacter(hanja);
-  const variants = new Set<string>([hanja]);
-  variants.add(mapKanjiVariants(hanja));
-  const likeClauses = Array.from(variants)
-    .map((variant) => `hanja LIKE '%${variant}%'`)
-    .join(" OR ");
   const query = `
   SELECT hanja, reading, english, priority, source
     FROM japanese_word_list
-   WHERE ${likeClauses}
+   WHERE ${getKanjiVariantLikeClauses(hanja)}
    ORDER BY ${JAPANESE_WORD_LIST_SOURCE_RANK_SQL}, priority DESC, length(reading) LIMIT 30;`;
   const queryResult = await queryDictionary(query);
   return unpackJapaneseWordsFromQuery(queryResult);
+}
+
+/**
+ * Korean counterpart of `getJapaneseSiblingsForCharacter`: words in
+ * `word_list` that contain the given kanji character, with the same
+ * cross-script variant expansion (a Japanese shinjitai query such as 国
+ * also reaches traditional hanja rows such as 韓國). Used by the Japanese
+ * word view so Korean siblings appear alongside Japanese ones. No reading
+ * is excluded, because Japanese words never appear in `word_list`.
+ */
+export async function getKoreanSiblingsForCharacter(
+  hanja: string
+): Promise<Array<Word>> {
+  assertCharacter(hanja);
+  const query = `
+  SELECT DISTINCT hanja, hangul
+    FROM word_list
+   WHERE ${getKanjiVariantLikeClauses(hanja)}
+   ORDER BY ${WORD_LIST_SOURCE_RANK_SQL}, length(hangul) LIMIT 10;`;
+  const queryResult = await queryDictionary(query);
+  const siblings: Array<Word> = [];
+  for (const rec of queryResult.values) {
+    const word = await getWord(`${rec[0]}${rec[1]}`);
+    if (word) {
+      siblings.push(word);
+    }
+  }
+  return siblings;
 }
 
 export async function searchForCardWithHanja(
