@@ -30,9 +30,12 @@ const DICTIONARY_DB_FILE_NAME = "card_db.sqlite";
 let dictionaryDBSingleton = undefined;
 let sqlite3Singleton = undefined;
 let poolSingleton = undefined;
-// Module workers run in strict mode, so this must be declared explicitly
-// (the old classic worker relied on an implicit global).
-let uuid;
+// Memoized initialization promises. Several requests may be in flight at
+// once (e.g. the word page firing reading-info and sibling queries
+// concurrently), so engine/DB setup is shared through these promises
+// instead of being re-run (or raced) by each message.
+let initPromise = undefined;
+let dictionaryDBPromise = undefined;
 // The most recent engine-initialization error, if any. Kept so the init
 // message handler can distinguish a multi-tab OPFS lock contention from
 // other failures without discarding the underlying error object.
@@ -54,47 +57,70 @@ const isContentionError = (error) => {
   );
 };
 
-const initDBEngine = async function () {
-  if (!sqlite3Singleton) {
-    console.log("Attempting initialization of sqlite3.");
-    try {
-      const newSqlite3Singleton = await sqlite3InitModule();
-      const capi = newSqlite3Singleton.capi;
-      sqlite3Singleton = newSqlite3Singleton;
-      poolSingleton = await sqlite3Singleton.installOpfsSAHPoolVfs();
-      // Some failure modes (e.g. failing to acquire sync access handles on
-      // an OPFS file already held open by another tab) can surface here as a
-      // resolved non-pool value instead of a rejection. Validate the pool
-      // before proceeding so callers can fall back to another provider.
-      if (typeof poolSingleton?.OpfsSAHPoolDb !== "function") {
-        console.log("Error while loading OPFS pool implementation");
-        console.log(poolSingleton);
-        poolSingleton = undefined;
-        return undefined;
-      }
-      console.log("Successfully initialized OPFS pool implementation");
-      console.log(
-        `sqlite3 version=${capi.sqlite3_libversion()}, sourceId=${capi.sqlite3_sourceid()}`
-      );
-    } catch (error) {
-      console.log("Error while loading OPFS");
-      console.log(error);
-      lastInitError = error;
+const initDBEngineOnce = async function () {
+  console.log("Attempting initialization of sqlite3.");
+  try {
+    const newSqlite3Singleton = await sqlite3InitModule();
+    const capi = newSqlite3Singleton.capi;
+    sqlite3Singleton = newSqlite3Singleton;
+    poolSingleton = await sqlite3Singleton.installOpfsSAHPoolVfs();
+    // Some failure modes (e.g. failing to acquire sync access handles on
+    // an OPFS file already held open by another tab) can surface here as a
+    // resolved non-pool value instead of a rejection. Validate the pool
+    // before proceeding so callers can fall back to another provider.
+    if (typeof poolSingleton?.OpfsSAHPoolDb !== "function") {
+      console.log("Error while loading OPFS pool implementation");
+      console.log(poolSingleton);
+      poolSingleton = undefined;
       return undefined;
     }
+    console.log("Successfully initialized OPFS pool implementation");
+    console.log(
+      `sqlite3 version=${capi.sqlite3_libversion()}, sourceId=${capi.sqlite3_sourceid()}`
+    );
+  } catch (error) {
+    console.log("Error while loading OPFS");
+    console.log(error);
+    lastInitError = error;
+    return undefined;
   }
-  return poolSingleton;
 };
 
-const mountDictionaryDatabase = async (poolUtil, dbPath) => {
+const initDBEngine = async function () {
+  if (!initPromise) {
+    initPromise = initDBEngineOnce().then((result) => {
+      if (!result) {
+        // Initialization failed (e.g. OPFS lock contention). Clear the
+        // memoized promise so a later request can retry, matching the
+        // behavior before memoization was introduced.
+        initPromise = undefined;
+      }
+      return result;
+    });
+  }
+  return initPromise;
+};
+
+const mountDictionaryDatabaseOnce = async (poolUtil, dbPath) => {
   if (!dictionaryDBSingleton) {
     dictionaryDBSingleton = new poolUtil.OpfsSAHPoolDb(dbPath);
   }
   return dictionaryDBSingleton;
 };
 
+const mountDictionaryDatabase = async (poolUtil, dbPath) => {
+  if (!dictionaryDBPromise) {
+    dictionaryDBPromise = mountDictionaryDatabaseOnce(poolUtil, dbPath);
+  }
+  return dictionaryDBPromise;
+};
+
 onmessage = async function (e) {
-  uuid = e.data["uuid"];
+  // Each message carries its own uuid, captured locally so concurrent
+  // requests each respond to the caller that asked (a module-level
+  // variable would be clobbered by the next message and responses would
+  // be delivered to the wrong — or a never-resolved — caller).
+  const requestUuid = e.data["uuid"];
   if (e.data["type"] !== undefined && e.data["type"] == "init") {
     // Always post a response for the "init" message, even when something
     // throws, so the main thread's initOPFSWorker() promise always
@@ -110,7 +136,7 @@ onmessage = async function (e) {
           reason: contention
             ? "The OPFS database file is locked by another tab of this browser."
             : "Could not create DB engine.",
-          uuid: uuid,
+          uuid: requestUuid,
         });
         return;
       }
@@ -122,13 +148,13 @@ onmessage = async function (e) {
         postMessage({
           initSucceeded: false,
           reason: "Could not create or access dictionary DB.",
-          uuid: uuid,
+          uuid: requestUuid,
         });
         return;
       }
       postMessage({
         initSucceeded: true,
-        uuid: uuid,
+        uuid: requestUuid,
       });
     } catch (error) {
       console.log("Error while initializing dictionary DB");
@@ -141,7 +167,7 @@ onmessage = async function (e) {
           ? "The OPFS database file is locked by another tab of this browser."
           : "Could not create or access dictionary DB: " +
             (error && error.message ? error.message : String(error)),
-        uuid: uuid,
+        uuid: requestUuid,
       });
     }
     return;
@@ -162,7 +188,7 @@ onmessage = async function (e) {
           lastInitError && lastInitError.message
             ? lastInitError.message
             : "Could not create DB engine.",
-        uuid: uuid,
+        uuid: requestUuid,
       });
       return;
     }
@@ -182,14 +208,14 @@ onmessage = async function (e) {
           columns: [],
           values: [],
           error: e.message,
-          uuid: uuid,
+          uuid: requestUuid,
         });
         return;
       }
       const result = {
         columns: Object.getOwnPropertyNames(resultRows[0]),
         values: [],
-        uuid: uuid,
+        uuid: requestUuid,
       };
       for (let row of resultRows) {
         result.values.push(Object.values(row));
@@ -204,7 +230,7 @@ onmessage = async function (e) {
           e.data !== undefined && e.data["query"] !== undefined
             ? e.data["query"]
             : undefined,
-        uuid: uuid,
+        uuid: requestUuid,
       });
     }
     return;
@@ -217,7 +243,7 @@ onmessage = async function (e) {
     const dbArr = dbEngine.capi.sqlite3_js_db_export(dictionaryDB.pointer);
     postMessage({
       buffer: dbArr.buffer,
-      uuid: uuid,
+      uuid: requestUuid,
     });
   } else if (e.data["type"] !== undefined && e.data["type"] == "import") {
     const dbData = e.data["buffer"];
@@ -225,7 +251,7 @@ onmessage = async function (e) {
       postMessage({
         status: false,
         reason: "No buffer provided.",
-        uuid: uuid,
+        uuid: requestUuid,
       });
       return;
     }
@@ -252,14 +278,14 @@ onmessage = async function (e) {
       );
       postMessage({
         status: true,
-        uuid: uuid,
+        uuid: requestUuid,
       });
     } catch (error) {
       console.log(error);
       postMessage({
         status: false,
         reason: error && error.message ? error.message : String(error),
-        uuid: uuid,
+        uuid: requestUuid,
       });
     }
   }

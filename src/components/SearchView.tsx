@@ -64,7 +64,13 @@ function SearchResults(props: { words: Array<Word>; searchQuery: string }) {
                 // or the reading alone for native-only words).
                 const wordPath = `/word/${word.isJapanese ? "jp" : "kr"}/${word.hanjaHangul}`;
                 const linkCell = (value: string | null) =>
-                  value ? <Link to={wordPath}>{value}</Link> : value ?? "";
+                  value ? (
+                    <Link to={wordPath} className="word-link">
+                      {value}
+                    </Link>
+                  ) : (
+                    value ?? ""
+                  );
                 return [
                   linkCell(displayHanja),
                   linkCell(displayReading),

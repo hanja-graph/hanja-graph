@@ -16,3 +16,11 @@ code {
   overflow: hidden;
   resize: none;
 }
+
+/* Word links in the search results table should read as plain data
+   rather than hyperlinks (no underline, inherited text color), while
+   remaining fully clickable. */
+a.word-link {
+  text-decoration: none;
+  color: inherit;
+}
