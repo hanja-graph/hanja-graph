@@ -4,7 +4,7 @@ import react from "@vitejs/plugin-react";
 import mkcert from "vite-plugin-mkcert";
 
 // The package's main entry re-exports the deprecated Worker1/Promiser1 API,
-// whose `new Worker(new URL(...))` pattern breaks Vite 4's worker plugin at
+// whose `new Worker(new URL(...))` pattern breaks Vite's worker plugin at
 // build time. This app does not use that API, so resolve the package straight
 // to its bundler-friendly build instead. Note: the hashed filename is part of
 // the published package; if the dependency is ever upgraded and the build
@@ -21,7 +21,8 @@ const SQLITE_WASM_BUNDLE = fileURLToPath(
 export default defineConfig({
   base: "",
   server: {
-    https: true,
+    // Note: `https: true` was removed in Vite 5+; vite-plugin-mkcert v2
+    // injects the generated certificate into server.https itself.
     port: 3000,
     // Required by @sqlite.org/sqlite-wasm for OPFS (SharedArrayBuffer) support.
     headers: {
