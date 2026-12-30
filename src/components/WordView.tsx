@@ -292,34 +292,32 @@ export default function WordView(props: WordViewProps) {
           {word.hanja !== null && reading ? " " : ""}
           {reading ?? ""}
         </h2>
-        {/* Decks are resolved through the Korean word list, so only Korean
-            words can become study cards — Japanese words get no control,
-            matching the old search-view "+" column. */}
-        {!word.isJapanese && (
-          <div className="add-to-deck">
-            <input
-              type="text"
-              value={deckName}
-              placeholder="deck name"
-              onChange={(e) => {
-                setDeckName(e.target.value);
-                setAddedToDeck(false);
-              }}
-            />
-            <button
-              className="more-button"
-              disabled={deckName.length === 0}
-              onClick={() => {
-                addCardToDeck(deckName, word.hanja, word.hangul).then(() => {
-                  setAddedToDeck(true);
-                });
-              }}
-            >
-              add
-            </button>
-            {addedToDeck && <span className="deck-added">added ✓</span>}
-          </div>
-        )}
+        {/* Japanese words duplicate their kana reading into `hangul`, so the
+            same add-to-deck flow works for both languages; the card view
+            resolves the language from the word key. */}
+        <div className="add-to-deck">
+          <input
+            type="text"
+            value={deckName}
+            placeholder="deck name"
+            onChange={(e) => {
+              setDeckName(e.target.value);
+              setAddedToDeck(false);
+            }}
+          />
+          <button
+            className="more-button"
+            disabled={deckName.length === 0}
+            onClick={() => {
+              addCardToDeck(deckName, word.hanja, word.hangul).then(() => {
+                setAddedToDeck(true);
+              });
+            }}
+          >
+            add
+          </button>
+          {addedToDeck && <span className="deck-added">added ✓</span>}
+        </div>
       </div>
       <table className="dict-table">
         <tbody>

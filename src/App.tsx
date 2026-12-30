@@ -67,7 +67,8 @@ export default function App() {
             <Route path="about" element={<About />} />
             <Route path="db" element={<DbBrowser />} />
             <Route path="card">
-              <Route path="kr/:hanjaHangul" element={<CardWrapper />} />
+              <Route path="kr/:hanjaHangul" element={<CardWrapper lang="kr" />} />
+              <Route path="jp/:hanjaHangul" element={<CardWrapper lang="jp" />} />
               <Route path=":hanjaHangul" element={<LegacyCardRedirect />} />
             </Route>
             <Route path="word">
@@ -125,7 +126,7 @@ function Layout() {
   );
 }
 
-function CardWrapper() {
+function CardWrapper(props: { lang: "jp" | "kr" }) {
   const { hanjaHangul } = useParams();
   if (hanjaHangul == undefined) {
     return (
