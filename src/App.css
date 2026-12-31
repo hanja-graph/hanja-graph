@@ -135,11 +135,18 @@ li { padding: 10px 0px 0px; }
    Chromium ignores max-height on a <td> itself, so the clip goes on the
    word link inside the cell: an inline-block box with overflow hidden
    cuts the definition off at the column boundary while keeping its
-   beginning visible. The row height follows the clipped box. */
+   beginning visible. The row height follows the clipped box.
+   `overflow-wrap: anywhere` (not just `break-word`) matters here: the
+   inline-block's shrink-to-fit width is floored at its min-content
+   width, and a slash-joined gloss like "signal/alarm/alert/warning"
+   has no wrap opportunity, so without this the box overflows the cell
+   on narrow screens. `anywhere` also shrinks min-content, letting the
+   box break mid-token and stay inside the column. */
 .search-table td:nth-child(3) a.word-link {
   display: inline-block;
   max-height: 6em;
   overflow: hidden;
+  overflow-wrap: anywhere;
 }
 
 /* The word-page heading row: the dictionary heading plus a compact
