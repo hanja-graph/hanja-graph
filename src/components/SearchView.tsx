@@ -2,7 +2,14 @@ import { useState, useEffect } from "react";
 import { fuzzySearch, Word } from "../data/CardDataProvider";
 import { Link, useNavigate, useParams } from "react-router-dom";
 
-function SearchResults(props: { words: Array<Word> }) {
+function SearchResults(props: { words: Array<Word>; hasSearched: boolean }) {
+  // Before any search has run there is nothing to head, so the table (and
+  // its 漢字/読/English headers) stays hidden entirely. Once a search has
+  // run, the headers always show — even for an empty result set, which
+  // gets a "No results found." row below them.
+  if (props.words.length === 0 && !props.hasSearched) {
+    return null;
+  }
   return (
     <div>
       <table className="search-table">
@@ -15,6 +22,11 @@ function SearchResults(props: { words: Array<Word> }) {
         </thead>
 
         <tbody>
+          {props.words.length === 0 && (
+            <tr>
+              <td colSpan={3}>No results found.</td>
+            </tr>
+          )}
           {props.words.map((word: Word, i: any) => (
             <tr key={i}>
               {(() => {
@@ -70,6 +82,10 @@ function SearchResults(props: { words: Array<Word> }) {
 export default function SearchView() {
   const [searchQueryInput, setSearchQueryInput] = useState("");
   const [tableData, setTableData] = useState<Array<Word>>([]);
+  // True once a search has run (with or without results). Distinguishes
+  // "no search yet" (hide the table) from "search came back empty" (show
+  // the headers plus a no-results message).
+  const [hasSearched, setHasSearched] = useState(false);
   const { searchQuery } = useParams();
   const navigate = useNavigate();
   useEffect(() => {
@@ -78,9 +94,11 @@ export default function SearchView() {
       fuzzySearch(searchQuery).then((result) => {
         console.log(result);
         setTableData(result);
+        setHasSearched(true);
       });
     } else {
       setTableData([]);
+      setHasSearched(false);
       setSearchQueryInput("");
     }
   }, [searchQuery]);
@@ -98,6 +116,7 @@ export default function SearchView() {
           e.preventDefault();
           fuzzySearch(searchQueryInput).then((result) => {
             setTableData(result);
+            setHasSearched(true);
             navigate(`/search/${searchQueryInput}`);
           });
         }}
@@ -114,7 +133,7 @@ export default function SearchView() {
         </button>
       </form>
       <div>
-        <SearchResults words={tableData} />
+        <SearchResults words={tableData} hasSearched={hasSearched} />
       </div>
     </div>
   );
