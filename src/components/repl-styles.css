@@ -11,8 +11,8 @@ textarea {
 }
 
 table {
-  border: 1px solid #1c6ea4;
-  background-color: #eeeeee;
+  border: 1px solid var(--table-border);
+  background-color: var(--table-bg);
   width: 40%;
   margin: 1.5em auto;
   text-align: left;
@@ -23,14 +23,14 @@ table {
 thead {
   font-weight: bold;
   text-align: center;
-  border: 2px solid #999;
+  border: 2px solid var(--table-head-border);
 }
 
 th,
 td {
-  border: 1px solid #aaa;
+  border: 1px solid var(--table-cell-border);
 }
 
 .error {
-  color: #922;
+  color: var(--error);
 }

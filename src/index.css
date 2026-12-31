@@ -1,3 +1,51 @@
+/* Theme tokens. The light set is the default; the dark set below replaces
+   it when the device prefers dark mode. `color-scheme: light dark` lets the
+   browser render native chrome (scrollbars, inputs, buttons) in whichever
+   scheme is active. */
+:root {
+  color-scheme: light dark;
+
+  --page-bg: #ffffff;
+  --page-text: #1a1a1a;
+  --text-muted: #666666;
+  --border: #dddddd;
+  --success: #2a7f2a;
+
+  --chip-border: #bbbbbb;
+  --chip-bg: #f4f4f4;
+  --chip-text: #444444;
+  --chip-bg-hover: #e6e6e6;
+
+  --table-border: #1c6ea4;
+  --table-bg: #eeeeee;
+  --table-head-border: #999999;
+  --table-cell-border: #aaaaaa;
+  --popup-border: #d7d7d7;
+  --error: #922222;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --page-bg: #17181a;
+    --page-text: #e6e6e6;
+    --text-muted: #9a9a9a;
+    --border: #3a3c40;
+    --success: #6cc26c;
+
+    --chip-border: #55575c;
+    --chip-bg: #2a2c30;
+    --chip-text: #c9c9c9;
+    --chip-bg-hover: #3a3c40;
+
+    --table-border: #3d7ea6;
+    --table-bg: #24262a;
+    --table-head-border: #55575c;
+    --table-cell-border: #44464a;
+    --popup-border: #4a4c50;
+    --error: #e07373;
+  }
+}
+
 body {
   margin: 0;
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', 'Oxygen',
@@ -5,6 +53,8 @@ body {
     sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+  background: var(--page-bg);
+  color: var(--page-text);
 }
 
 code {
