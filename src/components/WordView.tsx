@@ -24,6 +24,7 @@ import {
   parseKHangul,
   KHANGUL_SOURCE_CODE_DESCRIPTIONS,
 } from "../data/kHangul";
+import { simplifiedChineseFor } from "../data/simplifiedChineseOverrides";
 
 /**
  * Dictionary-style page for a single word. Unlike the card view (a study
@@ -291,6 +292,20 @@ export default function WordView(props: WordViewProps) {
 
   const reading = word.isJapanese ? word.reading : word.hangul;
 
+  // Chinese headwords are stored in both scripts (traditional and
+  // simplified), so a traditional headword has a simplified twin that is its
+  // own word page. When the headword differs from its simplified form, show
+  // the simplified form as a row on the definition table, linked to that
+  // twin page. `simplifiedChineseFor` consults the headword-keyed override
+  // table first (the character map is wrong for a minority of headwords) and
+  // falls back to the character map; it returns null for headwords with no
+  // distinct simplified form. Simplified headwords pass through unchanged, so
+  // they show no row.
+  const simplified =
+    word.isChinese && word.hanja !== null
+      ? simplifiedChineseFor(word.hanja)
+      : null;
+
   // The cognates are surfaced as rows on the definition table above, so they
   // are excluded from the per-character sibling lists to avoid showing the
   // same words twice on one page.
@@ -361,6 +376,16 @@ export default function WordView(props: WordViewProps) {
             <tr>
               <td className="label">漢字</td>
               <td>{word.hanja}</td>
+            </tr>
+          )}
+          {simplified !== null && simplified !== word.hanja && (
+            <tr>
+              <td className="label">簡體字</td>
+              <td>
+                <Link to={`/word/cn/${simplified}${word.hangul}`}>
+                  {simplified}
+                </Link>
+              </td>
             </tr>
           )}
           <tr>
