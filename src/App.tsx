@@ -1,4 +1,5 @@
 import "./App.css";
+import "./mobile.css";
 import { useState, useEffect } from "react";
 import DbBrowser from "./components/DbBrowser";
 import CardView from "./components/CardView";

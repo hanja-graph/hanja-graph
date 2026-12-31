@@ -1,0 +1,28 @@
+/* Narrow-screen (phone) layout adjustments. Loaded after App.css so that
+   these rules win over the wide-screen defaults at equal specificity.
+   Two breakpoints are used:
+     - 700px and below: "narrow" — compact the app header.
+     - 480px and below: "very narrow" — hide the header nav text labels
+       entirely, leaving just the emoji glyphs. */
+
+/* App header: shrink the nav text labels (Search / Decks / Sync / About)
+   on narrow screens so the header fits beside the 漢字地図 title. */
+@media (max-width: 700px) {
+  .app-nav-label {
+    font-size: 0.8em;
+  }
+}
+
+/* On very narrow screens the labels disappear; the emoji glyph and the
+   link's title attribute still identify each destination. */
+@media (max-width: 480px) {
+  .app-nav-label {
+    display: none;
+  }
+
+  /* The search table's 漢字/読 columns drop from five characters to four
+     so the English column keeps the lion's share of a phone screen. */
+  .search-table td:nth-child(-n + 2) {
+    width: 4em;
+  }
+}

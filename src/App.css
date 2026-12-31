@@ -119,14 +119,27 @@ li { padding: 10px 0px 0px; }
 /* Search results stretch to the full window width like the word-page
    tables. Fixed layout lets us cap the 漢字/読 columns instead of letting
    extreme readings (long katakana terms, full Korean phrases) stretch the
-   table past the window; longer content wraps inside the cap. */
+   table past the window; longer content wraps inside the cap.
+   The cap is about five characters wide at every screen size; very narrow
+   screens (see mobile.css) shrink it a little further. */
 .search-table {
   width: 100%;
   table-layout: fixed;
 }
 .search-table td:nth-child(-n + 2) {
-  width: 10em;
+  width: 5em;
   overflow-wrap: anywhere;
+}
+
+/* Long English definitions can make a row taller than the screen.
+   Chromium ignores max-height on a <td> itself, so the clip goes on the
+   word link inside the cell: an inline-block box with overflow hidden
+   cuts the definition off at the column boundary while keeping its
+   beginning visible. The row height follows the clipped box. */
+.search-table td:nth-child(3) a.word-link {
+  display: inline-block;
+  max-height: 6em;
+  overflow: hidden;
 }
 
 /* The word-page heading row: the dictionary heading plus a compact
