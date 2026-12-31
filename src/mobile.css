@@ -2,8 +2,11 @@
    these rules win over the wide-screen defaults at equal specificity.
    Two breakpoints are used:
      - 700px and below: "narrow" — compact the app header.
-     - 480px and below: "very narrow" — hide the header nav text labels
-       entirely, leaving just the emoji glyphs. */
+     - 560px and below: "very narrow" — hide the header nav text labels
+       entirely, leaving just the emoji glyphs. The 560px threshold is
+       measured: title + full nav needs about 530px to stay on one line,
+       so hiding just above that prevents the nav from ever wrapping
+       below the title. */
 
 /* App header: shrink the nav text labels (Search / Decks / Sync / About)
    on narrow screens so the header fits beside the 漢字地図 title. */
@@ -15,7 +18,7 @@
 
 /* On very narrow screens the labels disappear; the emoji glyph and the
    link's title attribute still identify each destination. */
-@media (max-width: 480px) {
+@media (max-width: 560px) {
   .app-nav-label {
     display: none;
   }
