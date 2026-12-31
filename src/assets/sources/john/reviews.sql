@@ -1,3 +1,3 @@
-INSERT INTO `reviews` VALUES
-('漢字','한자', 0.0, 2.5, datetime('now')),
-('韓國','한국', 0.0, 2.5, datetime('now'));
+-- A card with no row in `reviews` is brand-new and due immediately, so a
+-- fresh install needs no review rows seeded here. Cards acquire rows as
+-- they are reviewed (see postReview in src/data/CardDataProvider.ts).

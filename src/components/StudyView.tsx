@@ -7,7 +7,7 @@ import {
 } from "../data/CardDataProvider.js";
 import CardView from "./CardView";
 
-import { processReview } from "../scheduler/SM2";
+import { Rating, State, reviewCard } from "../scheduler/FSRS";
 
 class StudyViewProps {
   constructor(readonly deckName: string) {}
@@ -15,8 +15,15 @@ class StudyViewProps {
 export class StudyViewState {
   constructor(
     readonly deck: DeckReviewManifest,
-    readonly cardIdx: number,
-    readonly doneWithCard: Array<boolean>
+    // Indices into deck.reviewState, in the order they should be shown.
+    // Cards still in a learning/relearning step are re-queued until they
+    // graduate to Review.
+    readonly queue: Array<number>,
+    // True once the initial review batch has loaded (or failed). Until then
+    // the queue is empty, but that does NOT mean "nothing to review" — we
+    // show a loading state instead of the misleading "finished" message.
+    readonly loaded: boolean = false,
+    readonly error?: string
   ) {}
 }
 
@@ -26,131 +33,96 @@ export default class StudyView extends React.Component<
 > {
   constructor(props: StudyViewProps) {
     super(props);
-    this.state = new StudyViewState({ reviewState: [] }, 0, []);
+    this.state = new StudyViewState({ reviewState: [] }, []);
   }
 
   componentDidMount() {
     const queryData = async () => {
       try {
         const deck = await getReviewBatch(this.props.deckName);
-        let doneWithCard = [];
-        for (const _ in deck.reviewState) {
-          doneWithCard.push(false);
-        }
-        if (deck) {
-          this.setState({
-            deck: deck,
-            doneWithCard: doneWithCard,
-          });
-        }
-      } catch (err) {}
+        const queue = deck.reviewState.map((_, i) => i);
+        this.setState({
+          deck: deck,
+          queue: queue,
+          loaded: true,
+        });
+      } catch (err) {
+        console.error("Failed to load review batch:", err);
+        this.setState({ error: String(err), loaded: true });
+      }
     };
     queryData();
   }
 
-  onPostReview(grade: number) {
+  onRate(rating: Rating) {
     const deck = this.state.deck;
-    let cardIdx = this.state.cardIdx;
-    deck.reviewState[cardIdx].cardReviewState = processReview(
-      grade,
-      deck.reviewState[cardIdx].cardReviewState
-    );
-    // Update database with new values.
-    postReview(
-      deck.reviewState[cardIdx].word.hanja,
-      deck.reviewState[cardIdx].word.hangul,
-      deck.reviewState[cardIdx].cardReviewState.interval,
-      deck.reviewState[cardIdx].cardReviewState.easinessFactor
-    );
+    const queue = [...this.state.queue];
+    const cardIdx = queue[0];
+    const entry = deck.reviewState[cardIdx];
+    const reviewed = reviewCard(rating, entry.cardReviewState);
+    entry.cardReviewState = reviewed;
+    // Update database with the new card state.
+    postReview(entry.word.hanja, entry.word.hangul, reviewed);
 
-    const doneWithCard = this.state.doneWithCard;
-    if (grade >= 4) {
-      doneWithCard[cardIdx] = true;
-    }
-    // Go to the next card
-    const initialCardIdx = cardIdx;
-    cardIdx += 1;
-    if (doneWithCard.length == 1) {
-      cardIdx = 0;
-    }
-
-    // Increment until we get to a card that needs reviewed.
-    while (initialCardIdx != cardIdx) {
-      if (cardIdx >= deck.reviewState.length) {
-        cardIdx = 0;
-      }
-      if (!doneWithCard[cardIdx]) {
-        break;
-      }
-      cardIdx += 1;
-    }
-
-    // If we couldn't find any cards that need review.
-    if (doneWithCard[cardIdx]) {
-      cardIdx = -1;
+    queue.shift();
+    // Cards still in a learning/relearning step come back around within
+    // this session; cards that graduated to Review are done for now.
+    if (
+      reviewed.state === State.Learning ||
+      reviewed.state === State.Relearning
+    ) {
+      queue.push(cardIdx);
     }
     this.setState({
       ...this.state,
       deck: deck,
-      doneWithCard: doneWithCard,
-      cardIdx: cardIdx,
+      queue: queue,
     });
   }
 
   render() {
-    if (this.state.cardIdx < 0 || this.state.deck.reviewState.length == 0) {
+    if (this.state.error) {
+      return <div>Could not load reviews: {this.state.error}</div>;
+    }
+    if (!this.state.loaded) {
+      return <div>Loading reviews…</div>;
+    }
+    if (this.state.queue.length == 0) {
       return <div>You have finished all reviews.</div>;
     }
+    const entry = this.state.deck.reviewState[this.state.queue[0]];
     return (
       <div>
         <div>
-          <CardView
-            hanjaHangul={
-              this.state.deck.reviewState[this.state.cardIdx].word.hanjaHangul
-            }
-          ></CardView>
+          <CardView hanjaHangul={entry.word.hanjaHangul}></CardView>
         </div>
         <table className="buttons">
           <tbody>
             <tr>
               <td>
-                <button onClick={this.onPostReview.bind(this, 0.0)}>
-                  No idea
+                <button onClick={this.onRate.bind(this, Rating.Again)}>
+                  Again
                 </button>
               </td>
             </tr>
             <tr>
               <td>
-                <button onClick={this.onPostReview.bind(this, 1.0)}>
-                  Familiar
+                <button onClick={this.onRate.bind(this, Rating.Hard)}>
+                  Hard
                 </button>
               </td>
             </tr>
             <tr>
               <td>
-                <button onClick={this.onPostReview.bind(this, 2.0)}>
-                  Incorrect/Easy
+                <button onClick={this.onRate.bind(this, Rating.Good)}>
+                  Good
                 </button>
               </td>
             </tr>
             <tr>
               <td>
-                <button onClick={this.onPostReview.bind(this, 3.0)}>
-                  Correct/Slow
-                </button>
-              </td>
-            </tr>
-            <tr>
-              <td>
-                <button onClick={this.onPostReview.bind(this, 4.0)}>
-                  Correct/Medium
-                </button>
-              </td>
-            </tr>
-            <tr>
-              <td>
-                <button onClick={this.onPostReview.bind(this, 5.0)}>
-                  Correct/Fast
+                <button onClick={this.onRate.bind(this, Rating.Easy)}>
+                  Easy
                 </button>
               </td>
             </tr>

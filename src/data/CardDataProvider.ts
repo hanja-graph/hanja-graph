@@ -1,5 +1,12 @@
 import { queryDictionary, QueryResponse } from "../db/CardDatabase.js";
-import { CardReviewState } from "../scheduler/SM2";
+import {
+  FSRSCard,
+  State,
+  newCard,
+  cardFromLegacyReview,
+  parseSqlDateTime,
+  formatSqlDateTime,
+} from "../scheduler/FSRS";
 import wordListScheme from "../assets//schemas/word_list.sql?raw";
 import japaneseWordListSchema from "../assets//schemas/japanese_word_list.sql?raw";
 import chineseWordListSchema from "../assets//schemas/chinese_word_list.sql?raw";
@@ -201,6 +208,77 @@ export const initializeAndSeedDictionary = async () => {
   await loadTable(tagsSchema, [tagsData], "SELECT * FROM tags LIMIT 1;");
 
   console.log("Seeding reviews.");
+  // Migration: databases created before the FSRS-4.5 rewrite hold a legacy
+  // SM-2 `reviews` table (interval/easiness_factor columns). SQLite cannot
+  // portably drop NOT NULL columns, so rebuild the table: copy the surviving
+  // rows through cardFromLegacyReview, then swap the tables. Runs at most
+  // once per database; on databases with the current schema the probe finds
+  // the stability column and this is skipped.
+  const reviewsTableInfo = await queryDictionary("PRAGMA table_info(reviews);");
+  const reviewsTableRows: Array<Array<any>> = reviewsTableInfo.values ?? [];
+  const reviewsTableExists = reviewsTableRows.length > 0;
+  const reviewsHasStability = reviewsTableRows.some(
+    (row) => row[1] === "stability"
+  );
+  if (reviewsTableExists && !reviewsHasStability) {
+    console.log(
+      "Migrating reviews: rebuilding legacy SM-2 table with FSRS-4.5 columns."
+    );
+    // Build the replacement with the canonical schema under a staging name
+    // so the DDL stays in one place.
+    await queryDictionary("DROP TABLE IF EXISTS reviews_new;");
+    const stagingSchema = reviewsSchema.replace(
+      "CREATE TABLE reviews(",
+      "CREATE TABLE reviews_new("
+    );
+    const createResult = await queryDictionary(stagingSchema);
+    if (createResult.error !== undefined) {
+      throw new Error(
+        `reviews migration failed to create staging table: ${createResult.error}`
+      );
+    }
+    const legacyReviews = await queryDictionary(
+      "SELECT hanja, hangul, interval, last_reviewed FROM reviews;"
+    );
+    if (legacyReviews.error !== undefined) {
+      throw new Error(
+        `reviews migration failed to read legacy rows: ${legacyReviews.error}`
+      );
+    }
+    const legacyValues: Array<string> = [];
+    for (const elem of legacyReviews.values ?? []) {
+      // elem[0] hanja, elem[1] hangul, elem[2] interval, elem[3] last_reviewed.
+      const card = cardFromLegacyReview(elem[2], elem[3]);
+      legacyValues.push(
+        `(${buildHanjaString(elem[0])}, '${elem[1]}', ${card.state}, ${
+          card.step === null ? "NULL" : card.step
+        }, ${card.stability === null ? "NULL" : card.stability}, ${
+          card.difficulty === null ? "NULL" : card.difficulty
+        }, '${formatSqlDateTime(card.due)}', ${
+          card.lastReview === null
+            ? "NULL"
+            : `'${formatSqlDateTime(card.lastReview)}'`
+        })`
+      );
+    }
+    if (legacyValues.length > 0) {
+      const copyResult = await queryDictionary(
+        `INSERT INTO reviews_new(hanja, hangul, state, step, stability, difficulty, due, last_reviewed) VALUES
+${legacyValues.join(",\n")};`
+      );
+      if (copyResult.error !== undefined) {
+        throw new Error(
+          `reviews migration failed to copy legacy rows: ${copyResult.error}`
+        );
+      }
+    }
+    const swapResult = await queryDictionary(
+      "DROP TABLE reviews;ALTER TABLE reviews_new RENAME TO reviews;"
+    );
+    if (swapResult.error !== undefined) {
+      throw new Error(`reviews migration failed to swap tables: ${swapResult.error}`);
+    }
+  }
   await loadTable(
     reviewsSchema,
     [reviewsData],
@@ -503,8 +581,7 @@ export class Deck {
 
 export interface CardReviewStateEntry {
   readonly word: Word;
-  cardReviewState: CardReviewState;
-  lastReviewed: string;
+  cardReviewState: FSRSCard;
 }
 
 export interface DeckReviewManifest {
@@ -514,9 +591,12 @@ export interface DeckReviewManifest {
 export interface ReviewDump {
   hanja: Array<string>;
   hangul: Array<string>;
-  interval: Array<number>;
-  easinessFactor: Array<number>;
-  lastReviewed: Array<string>;
+  state: Array<number>;
+  step: Array<number | null>;
+  stability: Array<number | null>;
+  difficulty: Array<number | null>;
+  due: Array<string>;
+  lastReviewed: Array<string | null>;
 }
 
 export interface TagsDump {
@@ -538,29 +618,29 @@ export interface UserDataDump {
 }
 
 export const validateReviewDump = (obj: any): ReviewDump => {
-  let i = 0;
   const fields = [
     "hanja",
     "hangul",
-    "easinessFactor",
+    "state",
+    "step",
+    "stability",
+    "difficulty",
+    "due",
     "lastReviewed",
-    "interval",
   ];
   for (const field of fields) {
     if (obj[field] === undefined) {
       throw new Error(`Field ${field} does not exist on blob.`);
     }
-    i++;
-    if (i == 0) {
-      const prevailingLength: number = obj[field].length;
-      for (const thisField of fields) {
-        const thisLength: number = obj[thisField].length;
-        if (thisLength != prevailingLength) {
-          throw new Error(
-            `Field ${field} is of length ${thisLength}, not ${prevailingLength}.`
-          );
-        }
-      }
+  }
+  // Every array must describe the same set of review rows.
+  const prevailingLength: number = obj[fields[0]].length;
+  for (const field of fields) {
+    const thisLength: number = obj[field].length;
+    if (thisLength != prevailingLength) {
+      throw new Error(
+        `Field ${field} is of length ${thisLength}, not ${prevailingLength}.`
+      );
     }
   }
   const res = obj as ReviewDump;
@@ -1190,13 +1270,37 @@ export async function getDecks(): Promise<Array<Deck>> {
   return decks;
 }
 
+/**
+ * Builds an FSRSCard from a reviews-table row. A missing row (LEFT JOIN
+ * produced nulls) means the card is brand-new: due immediately, no memory
+ * model yet.
+ */
+const cardFromReviewRow = (elem: Array<any>): FSRSCard => {
+  if (elem[2] === null || elem[2] === undefined) {
+    return newCard();
+  }
+  return new FSRSCard(
+    elem[2] as State,
+    elem[3] ?? null,
+    elem[4] ?? null,
+    elem[5] ?? null,
+    parseSqlDateTime(elem[6]),
+    elem[7] === null || elem[7] === undefined
+      ? null
+      : parseSqlDateTime(elem[7])
+  );
+};
+
 export async function getCardsForDeck(
   deckName: string
 ): Promise<DeckReviewManifest> {
   const query = `SELECT tags.hanja as hanja, 
     tags.hangul AS hangul, 
-    reviews.easiness_factor as easiness_factor,
-    reviews.interval as interval,
+    reviews.state as state,
+    reviews.step as step,
+    reviews.stability as stability,
+    reviews.difficulty as difficulty,
+    reviews.due as due,
     reviews.last_reviewed as last_reviewed
   FROM tags 
   LEFT JOIN reviews
@@ -1218,8 +1322,7 @@ export async function getCardsForDeck(
     }
     states.push({
       word: word,
-      cardReviewState: new CardReviewState(0, elem[2], elem[3]),
-      lastReviewed: elem[4],
+      cardReviewState: cardFromReviewRow(elem),
     });
   }
   return {
@@ -1233,17 +1336,18 @@ export async function getReviewBatch(
   const query = `
   SELECT tags.hanja as hanja, 
     tags.hangul as hangul, 
-    reviews.easiness_factor as easiness_factor,
-    reviews.interval as interval,
+    reviews.state as state,
+    reviews.step as step,
+    reviews.stability as stability,
+    reviews.difficulty as difficulty,
+    reviews.due as due,
     reviews.last_reviewed as last_reviewed
   FROM tags
   LEFT OUTER JOIN reviews ON
     tags.hanja = reviews.hanja AND
     tags.hangul = reviews.hangul
   WHERE tags.name = '${deckName}'
-    AND ((unixepoch(datetime('now')) - unixepoch(reviews.last_reviewed)) / (60.0*60.0*24.0) > reviews.interval
-      OR reviews.interval IS NULL
-      OR reviews.easiness_factor IS NULL);
+    AND (reviews.due IS NULL OR reviews.due <= datetime('now'));
   `;
   const res = await queryDictionary(query);
   let states: Array<CardReviewStateEntry> = [];
@@ -1260,8 +1364,7 @@ export async function getReviewBatch(
     }
     states.push({
       word: word,
-      cardReviewState: new CardReviewState(0, elem[2], elem[3]),
-      lastReviewed: elem[4],
+      cardReviewState: cardFromReviewRow(elem),
     });
   }
   return {
@@ -1276,19 +1379,27 @@ const buildHanjaString = (hanja: string | null) => {
 export async function postReview(
   hanja: string | null,
   hangul: string,
-  interval: number,
-  easinessFactor: number
+  card: FSRSCard
 ): Promise<void> {
-  const query = `INSERT INTO reviews(hanja, hangul, interval, easiness_factor, last_reviewed) VALUES
+  const query = `INSERT INTO reviews(hanja, hangul, state, step, stability, difficulty, due, last_reviewed) VALUES
 (${buildHanjaString(
     hanja
-  )}, '${hangul}', ${interval}, ${easinessFactor}, datetime('now'))
+  )}, '${hangul}', ${card.state}, ${card.step === null ? "NULL" : card.step}, ${
+    card.stability === null ? "NULL" : card.stability
+  }, ${card.difficulty === null ? "NULL" : card.difficulty}, '${formatSqlDateTime(
+    card.due
+  )}', ${
+    card.lastReview === null
+      ? "NULL"
+      : `'${formatSqlDateTime(card.lastReview)}'`
+  })
   ON CONFLICT(hanja, hangul) DO UPDATE SET
-      last_reviewed = datetime('now'),
-      interval = ${interval},
-      easiness_factor = ${easinessFactor}
-  WHERE reviews.hanja = ${buildHanjaString(hanja)}
-    AND reviews.hangul = '${hangul}';`;
+      state = excluded.state,
+      step = excluded.step,
+      stability = excluded.stability,
+      difficulty = excluded.difficulty,
+      due = excluded.due,
+      last_reviewed = excluded.last_reviewed;`;
   const res = await queryDictionary(query);
   if (res.error != undefined) {
     throw new Error(res.error);
@@ -1354,7 +1465,7 @@ export async function removeCardFromDeck(
 }
 
 export async function dumpUserData(): Promise<UserDataDump> {
-  let query = `SELECT hanja, hangul, interval, easiness_factor, last_reviewed FROM reviews;`;
+  let query = `SELECT hanja, hangul, state, step, stability, difficulty, due, last_reviewed FROM reviews;`;
   let res = await queryDictionary(query);
   if (res.error !== undefined) {
     throw new Error(res.error);
@@ -1363,8 +1474,11 @@ export async function dumpUserData(): Promise<UserDataDump> {
     reviews: {
       hanja: [],
       hangul: [],
-      interval: [],
-      easinessFactor: [],
+      state: [],
+      step: [],
+      stability: [],
+      difficulty: [],
+      due: [],
       lastReviewed: [],
     },
     tags: {
@@ -1381,9 +1495,12 @@ export async function dumpUserData(): Promise<UserDataDump> {
   for (const elem of res.values) {
     dump.reviews.hanja.push(elem[0]);
     dump.reviews.hangul.push(elem[1]);
-    dump.reviews.interval.push(elem[2]);
-    dump.reviews.easinessFactor.push(elem[3]);
-    dump.reviews.lastReviewed.push(elem[4]);
+    dump.reviews.state.push(elem[2]);
+    dump.reviews.step.push(elem[3]);
+    dump.reviews.stability.push(elem[4]);
+    dump.reviews.difficulty.push(elem[5]);
+    dump.reviews.due.push(elem[6]);
+    dump.reviews.lastReviewed.push(elem[7]);
   }
   query = `SELECT hanja, hangul, name FROM tags;`;
   res = await queryDictionary(query);
@@ -1431,14 +1548,24 @@ export async function importUserDataDump(dump: UserDataDump): Promise<void> {
 
   // Reset the counter: the reviews list is independent of extra_words.
   i = 0;
+  const sqlValue = (value: number | string | null): string =>
+    value === null
+      ? "NULL"
+      : typeof value === "number"
+        ? `${value}`
+        : `'${value}'`;
   query +=
-    "INSERT INTO reviews(hanja, hangul, interval, easiness_factor, last_reviewed) VALUES\n";
+    "INSERT INTO reviews(hanja, hangul, state, step, stability, difficulty, due, last_reviewed) VALUES\n";
   while (i < dump.reviews.hanja.length) {
     query += `(${buildHanjaString(dump.reviews.hanja[i])}, '${
       dump.reviews.hangul[i]
-    }', ${dump.reviews.interval[i]}, ${dump.reviews.easinessFactor[i]}, '${
+    }', ${dump.reviews.state[i]}, ${sqlValue(
+      dump.reviews.step[i]
+    )}, ${sqlValue(dump.reviews.stability[i])}, ${sqlValue(
+      dump.reviews.difficulty[i]
+    )}, '${dump.reviews.due[i]}', ${sqlValue(
       dump.reviews.lastReviewed[i]
-    }')`;
+    )})`;
     if (i + 1 < dump.reviews.hanja.length) {
       query += ",\n";
     } else {
@@ -1448,11 +1575,12 @@ export async function importUserDataDump(dump: UserDataDump): Promise<void> {
   }
   query += `
   ON CONFLICT(hanja, hangul) DO UPDATE SET
-    interval=excluded.interval,
-    easiness_factor=excluded.easiness_factor,
-    last_reviewed=excluded.last_reviewed
-  WHERE excluded.hanja = reviews.hanja 
-    AND excluded.hangul = reviews.hangul;
+    state=excluded.state,
+    step=excluded.step,
+    stability=excluded.stability,
+    difficulty=excluded.difficulty,
+    due=excluded.due,
+    last_reviewed=excluded.last_reviewed;
     `;
   i = 0;
   query += "DELETE FROM tags;\n";
