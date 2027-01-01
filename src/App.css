@@ -246,6 +246,9 @@ li { padding: 10px 0px 0px; }
    restyled as plain links — no underline, no visited color, since
    every chip here is simply the way into something. */
 .deck-mode {
+  /* A little smaller than the surrounding text: the app's base font is
+     large, and the mode chips are the row's width budget. */
+  font-size: 0.85em;
   padding: 4px 12px;
   border: 1px solid var(--chip-border);
   border-radius: 9px;

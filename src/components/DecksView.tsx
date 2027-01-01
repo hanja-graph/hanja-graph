@@ -9,10 +9,12 @@ import {
 } from "../data/CardDataProvider.js";
 
 // Short labels for the deck menu's mode links (see StudyMode). The
-// arrow is a single Unicode glyph so the labels stay compact.
+// forward/backward labels drop their arrow and target script — on a
+// phone screen the extra glyphs were what tipped the row over — so
+// they read simply as the script being tested.
 const MODE_LABELS: Record<StudyMode, string> = {
-  forward: "Aa→글",
-  backward: "글→Aa",
+  forward: "Aa",
+  backward: "글",
   characters: "漢字",
   practice: "練習",
 };
