@@ -335,17 +335,22 @@ body:has(.study-root) {
 }
 
 /* Rating buttons form a vertical column (Again at the top, Easy at the
-   bottom) that fills the middle of the screen, reachable by either hand.
-   The extra bottom padding keeps them clear of the home-indicator /
-   swipe-gesture zone. */
+   bottom), confined to the bottom half of the screen. The bottom padding
+   is about 10% of the viewport height on tall screens and slides toward
+   zero as the viewport gets shorter, so short screens keep full-size
+   buttons; it never drops below the home-indicator / swipe-gesture safe
+   area. */
 .study-ratings {
-  flex: 1 1 auto;
+  flex: 0 0 50%;
+  /* Pin the column to the bottom of the screen. */
+  margin-top: auto;
   min-height: 0;
   display: grid;
   grid-template-columns: 1fr;
   grid-auto-rows: 1fr;
   gap: 6px;
-  padding: 6px 6px calc(6px + env(safe-area-inset-bottom, 0px));
+  padding: 6px 6px
+    max(clamp(0px, calc(100vh - 560px), 10vh), env(safe-area-inset-bottom, 0px));
   box-sizing: border-box;
 }
 .study-ratings button {
@@ -382,6 +387,8 @@ body:has(.study-root) {
    row just below the word, and the drawing surface takes the bottom. */
 .study-ratings.scratchpad {
   flex: 0 0 auto;
+  margin-top: 0;
   grid-template-columns: repeat(4, 1fr);
   grid-auto-rows: auto;
+  padding-bottom: 6px;
 }
