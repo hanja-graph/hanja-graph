@@ -8,10 +8,12 @@ import {
   StudyMode,
 } from "../data/CardDataProvider.js";
 
-// Short labels for the deck menu's mode columns (see StudyMode).
+// Short labels for the deck menu's mode columns (see StudyMode). The
+// arrow is a single Unicode glyph so the labels stay compact enough to
+// fit a phone screen without wrapping or overflow.
 const MODE_LABELS: Record<StudyMode, string> = {
-  forward: "Aa->글",
-  backward: "글->Aa",
+  forward: "Aa→글",
+  backward: "글→Aa",
   characters: "漢字",
   practice: "練習",
 };
@@ -56,17 +58,10 @@ export default class DecksView extends React.Component<
         <h2>Decks</h2>
         {/* One row per deck: the deck name, one column per review mode
             (each linking straight into that mode's session), and an
-            edit glyph in the last column. */}
+            edit glyph in the last column. No header row — the mode
+            labels themselves live in the cells and the layout is
+            obvious enough without one. */}
         <table className="word-table deck-table">
-          <thead>
-            <tr>
-              <th>Deck</th>
-              {STUDY_MODES.map((mode) => (
-                <th key={mode}>{MODE_LABELS[mode]}</th>
-              ))}
-              <th></th>
-            </tr>
-          </thead>
           <tbody>
             {this.state.decks.map((deck) => (
               <tr key={deck.name}>

@@ -211,20 +211,35 @@ li { padding: 10px 0px 0px; }
 
 /* Deck menu: the deck name, four mode columns, and an edit glyph. The
    name takes the lion's share of the width; the mode columns are compact
-   and centered, and the edit column stays narrow. */
+   and centered, and the edit column stays narrow. The table text is a
+   little smaller than the word table's so the four mode labels never
+   overflow their cells on a phone screen. */
+.deck-table {
+  font-size: 0.9em;
+}
 .deck-table td:nth-child(-n + 2) {
   width: auto;
 }
 .deck-table td:first-child {
   width: 34%;
 }
-.deck-table th,
 .deck-table td {
   text-align: center;
   overflow-wrap: anywhere;
 }
 .deck-table td:last-child {
   width: 3em;
+}
+/* The deck menu's cells are links, but link styling (underline, the
+   visited color) would read as a semantic cue this table doesn't have —
+   every cell here is simply the way into something. Keep the default
+   text color and only hint tappability on hover. */
+.deck-table a {
+  text-decoration: none;
+  color: inherit;
+}
+.deck-table a:hover {
+  text-decoration: underline;
 }
 
 /* The deck browser's remove control: a red trash can. The global button

@@ -30,7 +30,11 @@
   }
 
   /* The deck menu keeps its name column dominant on phones too; the
-     mode columns stay compact. */
+     mode columns stay compact and the text shrinks a little further so
+     the four labels never overflow their cells. */
+  .deck-table {
+    font-size: 0.85em;
+  }
   .deck-table td:first-child {
     width: 30%;
   }
