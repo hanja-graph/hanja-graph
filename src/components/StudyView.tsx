@@ -108,12 +108,58 @@ export default class StudyView extends React.Component<
         this.resizeObserver = new ResizeObserver(() => this.resizeCanvas());
         this.resizeObserver.observe(this.canvasRef.current);
       }
+      if (this.canvasRef.current) {
+        this.attachTouchGuard(this.canvasRef.current);
+      }
     }
   }
 
   componentWillUnmount() {
     this.resizeObserver?.disconnect();
     this.resizeObserver = null;
+    this.detachTouchGuard();
+  }
+
+  /**
+   * iPadOS Scribble and the double-tap-to-zoom recognizer watch rapid pen
+   * contacts at the system level and swallow every other stroke's pointer
+   * events before the page ever sees them (WebKit bug 217430; the same
+   * interception is described in WebKit bug 301405). A skipped stroke
+   * dispatches no pointer events at all, so no amount of pointer-handler
+   * logic can recover it.
+   *
+   * The documented workaround (mikepk.com/2020/10/iOS-safari-scribble-bug,
+   * and independently Drauu, tldraw and Flutter web) is to claim the gesture
+   * for the page by preventDefault()ing the canvas's touch events, which
+   * stops the interception. React's root-level touch listeners are passive,
+   * so these have to be native non-passive listeners.
+   */
+  private touchGuard = (e: TouchEvent) => {
+    // Leave two-finger pinch alone; single-contact draws are what the
+    // recognizers arm on.
+    if (e.cancelable && e.touches.length < 2) {
+      e.preventDefault();
+    }
+  };
+
+  private guardedCanvas: HTMLCanvasElement | null = null;
+
+  private attachTouchGuard(canvas: HTMLCanvasElement) {
+    this.guardedCanvas = canvas;
+    canvas.addEventListener("touchstart", this.touchGuard, { passive: false });
+    canvas.addEventListener("touchmove", this.touchGuard, { passive: false });
+    canvas.addEventListener("touchend", this.touchGuard, { passive: false });
+  }
+
+  private detachTouchGuard() {
+    const canvas = this.guardedCanvas;
+    if (!canvas) {
+      return;
+    }
+    this.guardedCanvas = null;
+    canvas.removeEventListener("touchstart", this.touchGuard);
+    canvas.removeEventListener("touchmove", this.touchGuard);
+    canvas.removeEventListener("touchend", this.touchGuard);
   }
 
   /**
