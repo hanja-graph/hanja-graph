@@ -92,6 +92,19 @@ export default function About() {
           EDRDG. An optional Japanese word-list source.
         </li>
         <li>
+          <a href="https://www.mdbg.net/chinese/dictionary">CC-CEDICT</a>{" "}
+          (retrieved December 31, 2026), a Chinese–English dictionary with
+          pinyin readings, licensed under CC BY-SA 4.0. The source of the
+          Chinese word list and of the traditional↔simplified character map.
+        </li>
+        <li>
+          <a href="https://www.unicode.org/charts/unihan.html">Unihan</a>{" "}
+          (retrieved December 13, 2026), per-character data from The Unicode
+          Consortium — the Korean hangul, Japanese and Chinese Mandarin
+          readings shown on word pages — licensed under the{" "}
+          <a href="https://www.unicode.org/license.txt">Unihan license</a>.
+        </li>
+        <li>
           <a href="https://react.dev/">ReactJS</a>, the ubiquitious front-end
           framework.
         </li>
