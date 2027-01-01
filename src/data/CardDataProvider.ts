@@ -20,10 +20,6 @@ import tagsSchema from "../assets//schemas/tags.sql?raw";
 import reviewsSchema from "../assets//schemas/reviews.sql?raw";
 import settingsSchema from "../assets//schemas/settings.sql?raw";
 
-import hanjaReadingsData from "../assets//sources/unihan/hanja_readings.sql?raw";
-
-import koreanExampleSentencesData from "../assets//sources/krdict/korean_example_sentences.sql?raw";
-
 
 import radicalsData from "../assets//sources/bravender/radicals.sql?raw";
 import tagsData from "../assets//sources/john/tags.sql?raw";
@@ -37,26 +33,43 @@ import reviewsData from "../assets//sources/john/reviews.sql?raw";
 
 
 import {
-  getWordListSeeds,
+  getWordListSeedSql,
   WORD_LIST_SOURCES,
   WORD_LIST_SOURCE_RANK_SQL,
 } from "./wordListSource.js";
 import {
-  getJapaneseWordListSeeds,
+  getJapaneseWordListSeedSql,
   JAPANESE_WORD_LIST_SOURCES,
   JAPANESE_WORD_LIST_SOURCE_RANK_SQL,
 } from "./japaneseWordListSource.js";
 import {
-  getChineseWordListSeeds,
+  getChineseWordListSeedSql,
   CHINESE_WORD_LIST_SOURCES,
   CHINESE_WORD_LIST_SOURCE_RANK_SQL,
 } from "./chineseWordListSource.js";
 import {
-  getVietnameseWordListSeeds,
+  getVietnameseWordListSeedSql,
   VIETNAMESE_WORD_LIST_SOURCES,
   VIETNAMESE_WORD_LIST_SOURCE_RANK_SQL,
 } from "./vietnameseWordListSource.js";
 import { KANJI_VARIANT_PAIRS } from "./kanjiVariantMap.js";
+
+/**
+ * Lazy loaders for the large seed SQL files. Seeds are only needed when a
+ * table's probe query finds it missing, so they are imported on demand
+ * instead of being inlined into the entry chunk (together the word-list and
+ * example-sentence seeds account for ~90 MB of the bundle otherwise). Each
+ * loader downloads its own chunk at run time, only when seeding runs.
+ */
+const loadHanjaReadingsData = (): Promise<string> =>
+  import("../assets/sources/unihan/hanja_readings.sql?raw").then(
+    (module) => module.default
+  );
+
+const loadKoreanExampleSentencesData = (): Promise<string> =>
+  import("../assets/sources/krdict/korean_example_sentences.sql?raw").then(
+    (module) => module.default
+  );
 
 /**
  * In-memory cache for queries against the relatively immutable seed data
@@ -117,7 +130,7 @@ export type SeedProgressCallback = (progress: SeedProgress) => void;
 
 export const loadTable = async (
   schema: any,
-  dataSources: Array<any>,
+  dataSources: Array<string | (() => Promise<string>)>,
   probeQuery: string,
   onProbe?: (seeding: boolean) => void
 ) => {
@@ -131,7 +144,11 @@ export const loadTable = async (
       throw new Error(`Schema seeding failed: ${seedResult.error}`);
     }
     for (const dataSource of dataSources) {
-      seedResult = await queryDictionary(dataSource);
+      // Data sources may be lazy loaders so the seed SQL is only fetched
+      // when the probe actually found the table missing.
+      const sql =
+        typeof dataSource === "function" ? await dataSource() : dataSource;
+      seedResult = await queryDictionary(sql);
       if (seedResult.error) {
         throw new Error(`Data seeding failed: ${seedResult.error}`);
       }
@@ -236,7 +253,7 @@ export const initializeAndSeedDictionary = async (
   }
   await loadTable(
     hanjaReadingsSchema,
-    [hanjaReadingsData],
+    [loadHanjaReadingsData],
     "SELECT * FROM hanja_readings LIMIT 1;",
     (seeding) => report("English Hanja definitions", seeding)
   );
@@ -258,13 +275,10 @@ export const initializeAndSeedDictionary = async (
     );
     await queryDictionary("DROP TABLE IF EXISTS word_list;");
   }
-  const wordListSeeds = await getWordListSeeds();
-  console.log(
-    `Seeding word_list from ${wordListSeeds.map((s) => s.source).join(", ")}.`
-  );
+  console.log(`Seeding word_list from ${WORD_LIST_SOURCES.join(", ")}.`);
   await loadTable(
     wordListScheme,
-    wordListSeeds.map((seed) => seed.sql),
+    WORD_LIST_SOURCES.map((source) => () => getWordListSeedSql(source)),
     "SELECT * FROM word_list LIMIT 1;",
     (seeding) => report("Hanja words", seeding)
   );
@@ -511,15 +525,12 @@ async function seedJapaneseWordList(
     );
     await queryDictionary("DROP TABLE IF EXISTS japanese_word_list;");
   }
-  const japaneseWordListSeeds = await getJapaneseWordListSeeds();
   console.log(
-    `Seeding japanese_word_list from ${japaneseWordListSeeds
-      .map((s) => s.source)
-      .join(", ")}.`
+    `Seeding japanese_word_list from ${JAPANESE_WORD_LIST_SOURCES.join(", ")}.`
   );
   await loadTable(
     japaneseWordListSchema,
-    japaneseWordListSeeds.map((seed) => seed.sql),
+    JAPANESE_WORD_LIST_SOURCES.map((source) => () => getJapaneseWordListSeedSql(source)),
     "SELECT * FROM japanese_word_list LIMIT 1;",
     onProbe
   );
@@ -534,15 +545,12 @@ async function seedChineseWordList(
 ): Promise<void> {
   // The table is new, so there is no legacy variant to migrate: loadTable's
   // probe seeds it on first run and leaves it untouched afterwards.
-  const chineseWordListSeeds = await getChineseWordListSeeds();
   console.log(
-    `Seeding chinese_word_list from ${chineseWordListSeeds
-      .map((s) => s.source)
-      .join(", ")}.`
+    `Seeding chinese_word_list from ${CHINESE_WORD_LIST_SOURCES.join(", ")}.`
   );
   await loadTable(
     chineseWordListSchema,
-    chineseWordListSeeds.map((seed) => seed.sql),
+    CHINESE_WORD_LIST_SOURCES.map((source) => () => getChineseWordListSeedSql(source)),
     "SELECT * FROM chinese_word_list LIMIT 1;",
     onProbe
   );
@@ -553,15 +561,12 @@ async function seedVietnameseWordList(
 ): Promise<void> {
   // The table is new, so there is no legacy variant to migrate: loadTable's
   // probe seeds it on first run and leaves it untouched afterwards.
-  const vietnameseWordListSeeds = await getVietnameseWordListSeeds();
   console.log(
-    `Seeding vietnamese_word_list from ${vietnameseWordListSeeds
-      .map((s) => s.source)
-      .join(", ")}.`
+    `Seeding vietnamese_word_list from ${VIETNAMESE_WORD_LIST_SOURCES.join(", ")}.`
   );
   await loadTable(
     vietnameseWordListSchema,
-    vietnameseWordListSeeds.map((seed) => seed.sql),
+    VIETNAMESE_WORD_LIST_SOURCES.map((source) => () => getVietnameseWordListSeedSql(source)),
     "SELECT * FROM vietnamese_word_list LIMIT 1;",
     onProbe
   );
@@ -579,7 +584,7 @@ async function seedKoreanExampleSentences(
   // probe seeds it on first run and leaves it untouched afterwards.
   await loadTable(
     koreanExampleSentencesSchema,
-    [koreanExampleSentencesData],
+    [loadKoreanExampleSentencesData],
     "SELECT * FROM korean_example_sentences LIMIT 1;",
     onProbe
   );
