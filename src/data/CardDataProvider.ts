@@ -12,6 +12,7 @@ import japaneseWordListSchema from "../assets//schemas/japanese_word_list.sql?ra
 import chineseWordListSchema from "../assets//schemas/chinese_word_list.sql?raw";
 import vietnameseWordListSchema from "../assets//schemas/vietnamese_word_list.sql?raw";
 import hanjaReadingsSchema from "../assets//schemas/hanja_readings.sql?raw";
+import koreanExampleSentencesSchema from "../assets//schemas/korean_example_sentences.sql?raw";
 
 
 import radicalsSchema from "../assets//schemas/radicals.sql?raw";
@@ -20,6 +21,8 @@ import reviewsSchema from "../assets//schemas/reviews.sql?raw";
 import settingsSchema from "../assets//schemas/settings.sql?raw";
 
 import hanjaReadingsData from "../assets//sources/unihan/hanja_readings.sql?raw";
+
+import koreanExampleSentencesData from "../assets//sources/krdict/korean_example_sentences.sql?raw";
 
 
 import radicalsData from "../assets//sources/bravender/radicals.sql?raw";
@@ -190,12 +193,12 @@ export const initializeAndSeedDictionary = async (
   // falls back to the defaults (Korean only) and the Japanese/Chinese steps
   // are skipped until the user enables those languages in Settings.
   const enabledLanguages = await getEnabledLanguages();
-  // Radicals, Hanja definitions, Hanja words, decks, settings, and reviews
-  // always run; Japanese and Chinese words only when enabled. Each step
-  // reports its progress once its probe query has decided whether seeding
-  // is needed.
+  // Radicals, Hanja definitions, Hanja words, Korean example sentences,
+  // decks, settings, and reviews always run; Japanese, Chinese, and
+  // Vietnamese words only when enabled. Each step reports its progress
+  // once its probe query has decided whether seeding is needed.
   const totalSteps =
-    6 +
+    7 +
     (enabledLanguages.includes("jp") ? 1 : 0) +
     (enabledLanguages.includes("cn") ? 1 : 0) +
     (enabledLanguages.includes("vn") ? 1 : 0);
@@ -280,6 +283,14 @@ export const initializeAndSeedDictionary = async (
     console.log("Seeding Vietnamese words.");
     await seedVietnameseWordList((seeding) => report("Vietnamese words", seeding));
   }
+
+  // Korean example sentences are unconditional: Korean can never be
+  // disabled, so the table is always seeded (and the word view always
+  // shows 용례 for Korean words).
+  console.log("Seeding Korean example sentences.");
+  await seedKoreanExampleSentences(
+    (seeding) => report("Korean example sentences", seeding)
+  );
 
   console.log("Seeding tags.");
   await loadTable(
@@ -552,6 +563,24 @@ async function seedVietnameseWordList(
     vietnameseWordListSchema,
     vietnameseWordListSeeds.map((seed) => seed.sql),
     "SELECT * FROM vietnamese_word_list LIMIT 1;",
+    onProbe
+  );
+}
+
+/**
+ * Seeds the Korean example sentences (한국어기초사전 용례) if the table is
+ * missing. Idempotent, like the word-list seeders; unlike them this always
+ * runs during initialization, because Korean can never be disabled.
+ */
+async function seedKoreanExampleSentences(
+  onProbe?: (seeding: boolean) => void
+): Promise<void> {
+  // The table is new, so there is no legacy variant to migrate: loadTable's
+  // probe seeds it on first run and leaves it untouched afterwards.
+  await loadTable(
+    koreanExampleSentencesSchema,
+    [koreanExampleSentencesData],
+    "SELECT * FROM korean_example_sentences LIMIT 1;",
     onProbe
   );
 }
@@ -1006,6 +1035,27 @@ export async function getWord(hanjahangul: string): Promise<Word | undefined> {
   const queryResult = await cachedSeedQuery(query);
   const results = unpackWordsFromQuery(queryResult);
   return results[0];
+}
+
+/**
+ * Example sentences (용례) for a Korean headword, from the
+ * `korean_example_sentences` table seeded with 한국어기초사전 data. Returns
+ * up to three sentences ordered by rank; an empty array when the word has no
+ * examples. The lookup key is the headword's hangul (the dictionary's
+ * lemma form), not the word's hanjaHangul key.
+ */
+export async function getExampleSentences(
+  hangul: string
+): Promise<Array<string>> {
+  const query = `SELECT sentence
+    FROM korean_example_sentences
+    WHERE hangul = '${hangul}'
+    ORDER BY rank;`;
+  const queryResult = await cachedSeedQuery(query);
+  if (queryResult.error !== undefined || queryResult.values === undefined) {
+    return [];
+  }
+  return queryResult.values.map((row) => row[0]);
 }
 
 /**

@@ -7,6 +7,7 @@ import {
   getJapaneseWord,
   getChineseWord,
   getVietnameseWord,
+  getExampleSentences,
   getHanjaReadingInfo,
   HanjaReadingInfo,
   getSiblings,
@@ -214,6 +215,7 @@ export default function WordView(props: WordViewProps) {
   const [word, setWord] = useState<Word | undefined>(undefined);
   const [cognates, setCognates] = useState<Array<Word>>([]);
   const [characters, setCharacters] = useState<Array<CharacterDetail>>([]);
+  const [exampleSentences, setExampleSentences] = useState<Array<string>>([]);
   const [loading, setLoading] = useState(true);
   const [inAnyDeck, setInAnyDeck] = useState(false);
   const [deckNames, setDeckNames] = useState<Array<string>>([]);
@@ -229,6 +231,7 @@ export default function WordView(props: WordViewProps) {
     setWord(undefined);
     setCognates([]);
     setCharacters([]);
+    setExampleSentences([]);
     setInAnyDeck(false);
     setDeckMenuOpen(false);
     setNewDeckOpen(false);
@@ -330,18 +333,26 @@ export default function WordView(props: WordViewProps) {
         if (found) {
           // Deck state for the heading controls: whether the card already
           // lives in any deck, the full deck list, and the current default
-          // deck. All three are independent reads.
-          const [inDeck, deckList, defaultDeckName] = await Promise.all([
-            isCardInAnyDeck(found.hanja, found.hangul),
-            getDecks(),
-            getDefaultDeckName(),
-          ]);
+          // deck. All three are independent reads. Example sentences
+          // (krdict 용례) are a fourth independent read, keyed on the
+          // headword's hangul; they only exist for Korean words, so the
+          // lookup is skipped for the other dictionaries.
+          const [inDeck, deckList, defaultDeckName, sentences] =
+            await Promise.all([
+              isCardInAnyDeck(found.hanja, found.hangul),
+              getDecks(),
+              getDefaultDeckName(),
+              props.lang === "kr"
+                ? getExampleSentences(found.hangul)
+                : Promise.resolve([] as Array<string>),
+            ]);
           if (cancelled) {
             return;
           }
           setInAnyDeck(inDeck);
           setDeckNames(deckList.map((deck) => deck.name));
           setDefaultDeck(defaultDeckName);
+          setExampleSentences(sentences);
         }
       } catch (err) {
         console.error("WordView: failed to load word", err);
@@ -653,6 +664,20 @@ export default function WordView(props: WordViewProps) {
               for a reader looking a word up in the dictionary. */}
         </tbody>
       </table>
+
+      {/* Example sentences (용례) from the Korean Basic Dictionary. Only
+          Korean words have them, and they fill in after the definition
+          table, so the page is useful even before this lookup returns. */}
+      {exampleSentences.length > 0 && (
+        <div className="example-sentences">
+          <h4>용례</h4>
+          <ol>
+            {exampleSentences.map((sentence, index) => (
+              <li key={index}>{sentence}</li>
+            ))}
+          </ol>
+        </div>
+      )}
 
       {characters.length > 0 && (
         <div>

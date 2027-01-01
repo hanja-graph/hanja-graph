@@ -78,7 +78,8 @@ export default function About() {
           </a>{" "}
           (retrieved December 19, 2026), from the National Institute of Korean
           Language; licensed under CC BY-SA 2.0 KR. The default word-list
-          source.
+          source, and the source of the example sentences (용례) shown on the
+          word page.
         </li>
         <li>
           <a href="https://github.com/evanclan/OpenJLPT">OpenJLPT</a>{" "}

@@ -159,6 +159,25 @@ li { padding: 10px 0px 0px; }
   padding: 4px 4px 4px 12px;
 }
 
+/* Example sentences (용례) from the Korean Basic Dictionary on the word
+   page: a heading plus a compact numbered list. The ol's global padding is
+   tightened and the line-height opened up so multi-sentence lists read as
+   prose rather than a dense checklist. */
+.example-sentences {
+  margin-top: 1em;
+}
+.example-sentences h4 {
+  margin: 0 0 4px;
+}
+.example-sentences ol {
+  margin: 0;
+  padding-left: 2em;
+}
+.example-sentences li {
+  padding: 2px 0;
+  line-height: 1.5;
+}
+
 /* The "more"/"less" toggle on collapsed sibling lists: override the huge
    global button font so it reads as a compact control. */
 .more-button {
