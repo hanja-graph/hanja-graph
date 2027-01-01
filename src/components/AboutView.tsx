@@ -116,6 +116,18 @@ export default function About() {
           <a href="https://en.wikipedia.org/wiki/SuperMemo">SM-2</a>, the second
           version of the SuperMemo algorithm.{" "}
         </li>
+        <li>
+          <a href="https://github.com/open-spaced-repetition/fsrs4anki">
+            FSRS
+          </a>{" "}
+          (Free Spaced Repetition Scheduler), by Jarrett Ye, the modern
+          spaced-repetition algorithm Hanja graph schedules cards with,
+          licensed under the MIT license. The scheduler is a port of the{" "}
+          <a href="https://github.com/open-spaced-repetition/py-fsrs">
+            py-fsrs
+          </a>{" "}
+          reference implementation.
+        </li>
       </ul>
     </div>
   );
