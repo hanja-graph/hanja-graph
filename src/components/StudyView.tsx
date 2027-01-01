@@ -42,6 +42,9 @@ export class StudyViewState {
 interface Point {
   readonly x: number;
   readonly y: number;
+  // Pen pressure 0..1 when the contact reports it (Apple Pencil does);
+  // null for finger/mouse contacts, which keep the fixed stroke width.
+  readonly pressure: number | null;
 }
 
 export default class StudyView extends React.Component<
@@ -197,6 +200,26 @@ export default class StudyView extends React.Component<
     this.repaintStrokes();
   }
 
+  /**
+   * Stroke width in CSS pixels for a point. Apple Pencil reports pressure
+   * 0..1 through the standard Pointer Events API, mapped here to a
+   * light-to-heavy pen nib. Contacts without pressure (finger, mouse) keep
+   * a fixed width.
+   */
+  private static readonly MIN_PEN_WIDTH = 1.5;
+  private static readonly MAX_PEN_WIDTH = 5.5;
+  private static readonly FIXED_WIDTH = 3;
+
+  private widthForPressure(pressure: number | null): number {
+    if (pressure === null) {
+      return StudyView.FIXED_WIDTH;
+    }
+    return (
+      StudyView.MIN_PEN_WIDTH +
+      pressure * (StudyView.MAX_PEN_WIDTH - StudyView.MIN_PEN_WIDTH)
+    );
+  }
+
   /** The 2D context with stroke styling applied, or null if no canvas. */
   private canvasContext(): CanvasRenderingContext2D | null {
     const canvas = this.canvasRef.current;
@@ -225,22 +248,47 @@ export default class StudyView extends React.Component<
     const rect = canvas.getBoundingClientRect();
     ctx.clearRect(0, 0, rect.width, rect.height);
     for (const stroke of this.strokes) {
-      ctx.beginPath();
-      for (let i = 0; i < stroke.length; i++) {
-        const p = stroke[i];
-        if (i === 0) {
-          ctx.moveTo(p.x, p.y);
-        } else {
-          ctx.lineTo(p.x, p.y);
-        }
+      if (stroke.length === 1) {
+        // A lone tap: draw the dot at its pressure width.
+        const p = stroke[0];
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, this.widthForPressure(p.pressure) / 2, 0, Math.PI * 2);
+        ctx.fill();
+        continue;
       }
-      ctx.stroke();
+      // Width can vary within a stroke, so each segment is stroked on its
+      // own with the average width of its two endpoints.
+      for (let i = 1; i < stroke.length; i++) {
+        const a = stroke[i - 1];
+        const b = stroke[i];
+        ctx.beginPath();
+        ctx.lineWidth =
+          (this.widthForPressure(a.pressure) + this.widthForPressure(b.pressure)) /
+          2;
+        ctx.moveTo(a.x, a.y);
+        ctx.lineTo(b.x, b.y);
+        ctx.stroke();
+      }
     }
+  }
+
+  /**
+   * Pen pressure 0..1 for a point, or null for contacts that should keep
+   * the fixed width. Only the stylus modulates width: a finger or mouse
+   * reports a constant 0.5 (or 0) that would otherwise fatten or thin the
+   * line for no benefit.
+   */
+  private pressureFor(e: { pointerType: string; pressure: number }): number | null {
+    return e.pointerType === "pen" ? e.pressure : null;
   }
 
   private pointFromEvent(e: React.PointerEvent<HTMLCanvasElement>): Point {
     const rect = e.currentTarget.getBoundingClientRect();
-    return { x: e.clientX - rect.left, y: e.clientY - rect.top };
+    return {
+      x: e.clientX - rect.left,
+      y: e.clientY - rect.top,
+      pressure: this.pressureFor(e),
+    };
   }
 
   private onPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
@@ -275,7 +323,7 @@ export default class StudyView extends React.Component<
     const ctx = this.canvasContext();
     if (ctx) {
       ctx.beginPath();
-      ctx.arc(p.x, p.y, ctx.lineWidth / 2, 0, Math.PI * 2);
+      ctx.arc(p.x, p.y, this.widthForPressure(p.pressure) / 2, 0, Math.PI * 2);
       ctx.fill();
     }
   };
@@ -300,11 +348,29 @@ export default class StudyView extends React.Component<
         : [];
     const rect = e.currentTarget.getBoundingClientRect();
     const ctx = this.canvasContext();
-    const append = (clientX: number, clientY: number) => {
-      const p = { x: clientX - rect.left, y: clientY - rect.top };
+    const append = (
+      clientX: number,
+      clientY: number,
+      pressure: number | null
+    ) => {
+      const last = stroke[stroke.length - 1];
+      // Light smoothing: raw pen pressure jitters sample to sample, and a
+      // jittering width is more noticeable than a jittering position.
+      const smoothed =
+        pressure !== null && last.pressure !== null
+          ? last.pressure + 0.5 * (pressure - last.pressure)
+          : pressure;
+      const p: Point = {
+        x: clientX - rect.left,
+        y: clientY - rect.top,
+        pressure: smoothed,
+      };
       if (ctx) {
-        const last = stroke[stroke.length - 1];
         ctx.beginPath();
+        ctx.lineWidth =
+          (this.widthForPressure(last.pressure) +
+            this.widthForPressure(p.pressure)) /
+          2;
         ctx.moveTo(last.x, last.y);
         ctx.lineTo(p.x, p.y);
         ctx.stroke();
@@ -315,10 +381,14 @@ export default class StudyView extends React.Component<
     // precede the dispatched event, which is the most recent sample.
     if (samples.length > 0) {
       for (const coalesced of samples) {
-        append(coalesced.clientX, coalesced.clientY);
+        append(
+          coalesced.clientX,
+          coalesced.clientY,
+          this.pressureFor(coalesced)
+        );
       }
     } else {
-      append(e.clientX, e.clientY);
+      append(e.clientX, e.clientY, this.pressureFor(e));
     }
   };
 
