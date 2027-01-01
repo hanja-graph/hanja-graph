@@ -1,6 +1,6 @@
 import "./App.css";
 import "./mobile.css";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import DbBrowser from "./components/DbBrowser";
 import CardView from "./components/CardView";
 import WordView from "./components/WordView";
@@ -10,7 +10,10 @@ import SearchView from "./components/SearchView";
 import DeckView from "./components/DeckView";
 import SyncView from "./components/SyncView";
 import About from "./components/AboutView";
-import { initializeAndSeedDictionary } from "./data/CardDataProvider";
+import {
+  initializeAndSeedDictionary,
+  SeedProgress,
+} from "./data/CardDataProvider";
 
 import {
   Routes,
@@ -26,10 +29,29 @@ export default function App() {
   const [isInitialized, setIsInitialized] = useState(false);
   const [isInitializing, setIsInitializing] = useState(false);
   const [initError, setInitError] = useState<string | undefined>(undefined);
+  const [seedProgress, setSeedProgress] = useState<SeedProgress | undefined>(
+    undefined
+  );
+  // Fast initialization should not flash a loading indicator: only show
+  // one if initialization is still running after a short delay.
+  const [showLoading, setShowLoading] = useState(false);
+  // Once any step has reported actual seeding, the whole run counts as a
+  // seeding run, so the seeding message stays for the remaining steps.
+  const seedingStarted = useRef(false);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setShowLoading(true), 400);
+    return () => window.clearTimeout(timer);
+  }, []);
 
   useEffect(() => {
     if (!isInitialized && !isInitializing) {
-      initializeAndSeedDictionary()
+      initializeAndSeedDictionary((progress) => {
+        if (progress.seeding) {
+          seedingStarted.current = true;
+        }
+        setSeedProgress(progress);
+      })
         .then(() => {
           setIsInitialized(true);
         })
@@ -54,7 +76,53 @@ export default function App() {
         </div>
       );
     }
-    return <div>{"Loading..."}</div>;
+    if (!showLoading) {
+      // Initialization finished (or is about to finish) before the delay
+      // elapsed; render nothing rather than flashing an indicator.
+      return null;
+    }
+    // Once a step has reported actual seeding, the whole run is a
+    // one-time seeding, so the seeding message stays for the rest.
+    const seeding = seedingStarted.current;
+    return (
+      <div className="app-loading">
+        <div className="app-loading-spinner" aria-hidden="true" />
+        {seeding ? (
+          <>
+            <p>
+              Seeding database, this could take a few seconds. This will
+              only happen once.
+            </p>
+            {seedProgress !== undefined && (
+              <>
+                <div
+                  className="app-loading-bar"
+                  role="progressbar"
+                  aria-valuenow={seedProgress.step}
+                  aria-valuemin={0}
+                  aria-valuemax={seedProgress.total}
+                >
+                  <div
+                    className="app-loading-bar-fill"
+                    style={{
+                      width: `${
+                        (seedProgress.step / seedProgress.total) * 100
+                      }%`,
+                    }}
+                  />
+                </div>
+                <p className="app-loading-step">
+                  {seedProgress.label} ({seedProgress.step} of{" "}
+                  {seedProgress.total})
+                </p>
+              </>
+            )}
+          </>
+        ) : (
+          <p>Opening the card database…</p>
+        )}
+      </div>
+    );
   } else {
     return (
       <div>

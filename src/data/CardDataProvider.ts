@@ -86,12 +86,36 @@ export function invalidateSeedQueryCache(): void {
   seedQueryCache.clear();
 }
 
+/**
+ * Progress report for one step of `initializeAndSeedDictionary`. The
+ * loading view uses this to explain what is going on: `seeding` turns
+ * true only after the step's probe query has determined that the table
+ * actually needs to be populated from seed data.
+ */
+export interface SeedProgress {
+  /** 1-based index of the step that was just reported. */
+  readonly step: number;
+  /** Total number of steps in initialization. */
+  readonly total: number;
+  /** Human-readable name of the step, e.g. "Japanese words". */
+  readonly label: string;
+  /** True when this step is actually inserting seed data. */
+  readonly seeding: boolean;
+}
+
+/** Optional callback receiving progress updates during initialization. */
+export type SeedProgressCallback = (progress: SeedProgress) => void;
+
 export const loadTable = async (
   schema: any,
   dataSources: Array<any>,
-  probeQuery: string
+  probeQuery: string,
+  onProbe?: (seeding: boolean) => void
 ) => {
   let selectFromHanjasResult = await queryDictionary(probeQuery);
+  // Report before the (potentially slow) seed inserts so the loading view
+  // can explain itself while the work is in flight.
+  onProbe?.(Boolean(selectFromHanjasResult.error));
   if (selectFromHanjasResult.error) {
     let seedResult = await queryDictionary(schema);
     if (seedResult.error) {
@@ -152,18 +176,31 @@ export const wordRelevanceSort = (a: Word, b: Word) => {
   return a.hangul.length - b.hangul.length;
 };
 
-export const initializeAndSeedDictionary = async () => {
+export const initializeAndSeedDictionary = async (
+  onProgress?: SeedProgressCallback
+) => {
+  // Initialization runs eight loadTable steps; each reports its progress
+  // once its probe query has decided whether seeding is needed.
+  const totalSteps = 8;
+  let step = 0;
+  const report = (label: string, seeding: boolean) => {
+    step += 1;
+    onProgress?.({ step, total: totalSteps, label, seeding });
+  };
+
   console.log("Seeding radicals");
   await loadTable(
     radicalsSchema,
     [radicalsData],
-    "SELECT * FROM radicals LIMIT 1;"
+    "SELECT * FROM radicals LIMIT 1;",
+    (seeding) => report("Radicals", seeding)
   );
   console.log("Seeding English Hanja definitions.");
   await loadTable(
     hanjaReadingsSchema,
     [hanjaReadingsData],
-    "SELECT * FROM hanja_readings LIMIT 1;"
+    "SELECT * FROM hanja_readings LIMIT 1;",
+    (seeding) => report("English Hanja definitions", seeding)
   );
   console.log("Seeding hanja words.");
   // Migration: databases created before the `source` column existed hold a
@@ -190,7 +227,8 @@ export const initializeAndSeedDictionary = async () => {
   await loadTable(
     wordListScheme,
     wordListSeeds.map((seed) => seed.sql),
-    "SELECT * FROM word_list LIMIT 1;"
+    "SELECT * FROM word_list LIMIT 1;",
+    (seeding) => report("Hanja words", seeding)
   );
 
   console.log("Seeding Japanese words.");
@@ -224,7 +262,8 @@ export const initializeAndSeedDictionary = async () => {
   await loadTable(
     japaneseWordListSchema,
     japaneseWordListSeeds.map((seed) => seed.sql),
-    "SELECT * FROM japanese_word_list LIMIT 1;"
+    "SELECT * FROM japanese_word_list LIMIT 1;",
+    (seeding) => report("Japanese words", seeding)
   );
 
   console.log("Seeding Chinese words.");
@@ -239,11 +278,17 @@ export const initializeAndSeedDictionary = async () => {
   await loadTable(
     chineseWordListSchema,
     chineseWordListSeeds.map((seed) => seed.sql),
-    "SELECT * FROM chinese_word_list LIMIT 1;"
+    "SELECT * FROM chinese_word_list LIMIT 1;",
+    (seeding) => report("Chinese words", seeding)
   );
 
   console.log("Seeding tags.");
-  await loadTable(tagsSchema, [tagsData], "SELECT * FROM tags LIMIT 1;");
+  await loadTable(
+    tagsSchema,
+    [tagsData],
+    "SELECT * FROM tags LIMIT 1;",
+    (seeding) => report("Decks", seeding)
+  );
   // Migration: the app's initial default deck was renamed from "default" to
   // "cards". Rename any surviving rows; OR IGNORE skips rows that would
   // collide with an existing "cards" row for the same card (the UNIQUE
@@ -262,7 +307,12 @@ export const initializeAndSeedDictionary = async () => {
   // deck name). Nothing to seed: the table starts empty and
   // getDefaultDeckName falls back to DEFAULT_DECK_NAME until the user
   // picks a deck from the word-view deck menu.
-  await loadTable(settingsSchema, [], "SELECT * FROM settings LIMIT 1;");
+  await loadTable(
+    settingsSchema,
+    [],
+    "SELECT * FROM settings LIMIT 1;",
+    (seeding) => report("Settings", seeding)
+  );
 
   console.log("Seeding reviews.");
   // Migration: databases created before the FSRS-4.5 rewrite hold a legacy
@@ -339,7 +389,8 @@ ${legacyValues.join(",\n")};`
   await loadTable(
     reviewsSchema,
     [reviewsData],
-    "SELECT * FROM reviews LIMIT 1;"
+    "SELECT * FROM reviews LIMIT 1;",
+    (seeding) => report("Reviews", seeding)
   );
   console.log("Done seeding all.");
 };
