@@ -209,41 +209,56 @@ li { padding: 10px 0px 0px; }
   text-align: center;
 }
 
-/* Deck menu: the deck name, four mode columns, and an edit glyph.
-   Unlike the word table this one uses auto layout: each mode column
-   sizes itself to its label and wraps only when the screen genuinely
-   has no room, while the deck-name column absorbs the leftover width
-   and wraps long names instead of squeezing the mode cells. */
-.deck-table {
-  table-layout: auto;
-  /* Shrink to fit the content rather than stretching across the
-     viewport: a short deck name should not pad the row out to full
-     width. The table is still capped by the viewport (max-width via
-     the containing block), so columns wrap only when space runs out. */
-  width: auto;
-  font-size: 0.9em;
+/* Deck menu: one flex row per deck — the name, one chip per review
+   mode, and the edit glyph pinned to the right. A list rather than a
+   table: the flex gap gives every item breathing room and turns each
+   mode into a comfortably-sized tap target, and the row wraps on
+   narrow screens instead of crushing its columns. */
+.deck-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
 }
-.deck-table td {
-  text-align: center;
+.deck-row {
+  /* The global li padding does not apply here. */
+  padding: 10px 4px;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  border-bottom: 1px solid var(--border);
 }
-.deck-table td:first-child {
-  /* The only column allowed to break: long deck names wrap here
-     rather than stretching the row past the viewport. */
+.deck-row:last-child {
+  border-bottom: none;
+}
+.deck-name {
+  /* The name owns the row's leading space; long names wrap inside
+     this column instead of shoving the chips off-screen. */
+  flex: 1 1 auto;
+  min-width: 8em;
   overflow-wrap: anywhere;
+  font-weight: bold;
 }
-.deck-table td:last-child {
-  width: 3em;
+/* Mode chips: the app's established chip look (see the 標準 badge),
+   restyled as plain links — no underline, no visited color, since
+   every chip here is simply the way into something. */
+.deck-mode {
+  padding: 4px 12px;
+  border: 1px solid var(--chip-border);
+  border-radius: 9px;
+  background: var(--chip-bg);
+  color: var(--chip-text);
+  text-decoration: none;
+  white-space: nowrap;
 }
-/* The deck menu's cells are links, but link styling (underline, the
-   visited color) would read as a semantic cue this table doesn't have —
-   every cell here is simply the way into something. Keep the default
-   text color and only hint tappability on hover. */
-.deck-table a {
+.deck-mode:hover {
+  background: var(--chip-bg-hover);
+}
+.deck-edit {
+  /* Pinned to the trailing edge of the row. */
+  margin-left: auto;
   text-decoration: none;
   color: inherit;
-}
-.deck-table a:hover {
-  text-decoration: underline;
 }
 
 /* The deck browser's remove control: a red trash can. The global button
