@@ -179,9 +179,19 @@ export const wordRelevanceSort = (a: Word, b: Word) => {
 export const initializeAndSeedDictionary = async (
   onProgress?: SeedProgressCallback
 ) => {
-  // Initialization runs eight loadTable steps; each reports its progress
-  // once its probe query has decided whether seeding is needed.
-  const totalSteps = 8;
+  // The enabled-language setting decides which word lists get seeded. On a
+  // fresh database the settings table does not exist yet, so this safely
+  // falls back to the defaults (Korean only) and the Japanese/Chinese steps
+  // are skipped until the user enables those languages in Settings.
+  const enabledLanguages = await getEnabledLanguages();
+  // Radicals, Hanja definitions, Hanja words, decks, settings, and reviews
+  // always run; Japanese and Chinese words only when enabled. Each step
+  // reports its progress once its probe query has decided whether seeding
+  // is needed.
+  const totalSteps =
+    6 +
+    (enabledLanguages.includes("jp") ? 1 : 0) +
+    (enabledLanguages.includes("cn") ? 1 : 0);
   let step = 0;
   const report = (label: string, seeding: boolean) => {
     step += 1;
@@ -231,56 +241,15 @@ export const initializeAndSeedDictionary = async (
     (seeding) => report("Hanja words", seeding)
   );
 
-  console.log("Seeding Japanese words.");
-  // Migration: databases created before `priority`/`source` existed hold an
-  // older `japanese_word_list`. The table is fully regenerable from the
-  // committed seeds, so drop it and let loadTable re-seed with the current
-  // schema.
-  const japaneseTableInfo = await queryDictionary(
-    "PRAGMA table_info(japanese_word_list);"
-  );
-  const japaneseTableRows: Array<Array<any>> = japaneseTableInfo.values ?? [];
-  const japaneseTableExists = japaneseTableRows.length > 0;
-  const hasPriorityColumn = japaneseTableRows.some(
-    (row) => row[1] === "priority"
-  );
-  const hasSourceColumn = japaneseTableRows.some(
-    (row) => row[1] === "source"
-  );
-  if (japaneseTableExists && (!hasPriorityColumn || !hasSourceColumn)) {
-    console.log(
-      "Migrating japanese_word_list: dropping pre-source table to re-seed all sources."
-    );
-    await queryDictionary("DROP TABLE IF EXISTS japanese_word_list;");
+  if (enabledLanguages.includes("jp")) {
+    console.log("Seeding Japanese words.");
+    await seedJapaneseWordList((seeding) => report("Japanese words", seeding));
   }
-  const japaneseWordListSeeds = await getJapaneseWordListSeeds();
-  console.log(
-    `Seeding japanese_word_list from ${japaneseWordListSeeds
-      .map((s) => s.source)
-      .join(", ")}.`
-  );
-  await loadTable(
-    japaneseWordListSchema,
-    japaneseWordListSeeds.map((seed) => seed.sql),
-    "SELECT * FROM japanese_word_list LIMIT 1;",
-    (seeding) => report("Japanese words", seeding)
-  );
 
-  console.log("Seeding Chinese words.");
-  // The table is new, so there is no legacy variant to migrate: loadTable's
-  // probe seeds it on first run and leaves it untouched afterwards.
-  const chineseWordListSeeds = await getChineseWordListSeeds();
-  console.log(
-    `Seeding chinese_word_list from ${chineseWordListSeeds
-      .map((s) => s.source)
-      .join(", ")}.`
-  );
-  await loadTable(
-    chineseWordListSchema,
-    chineseWordListSeeds.map((seed) => seed.sql),
-    "SELECT * FROM chinese_word_list LIMIT 1;",
-    (seeding) => report("Chinese words", seeding)
-  );
+  if (enabledLanguages.includes("cn")) {
+    console.log("Seeding Chinese words.");
+    await seedChineseWordList((seeding) => report("Chinese words", seeding));
+  }
 
   console.log("Seeding tags.");
   await loadTable(
@@ -394,6 +363,73 @@ ${legacyValues.join(",\n")};`
   );
   console.log("Done seeding all.");
 };
+
+/**
+ * Seeds the Japanese word list if it is missing or still holds a legacy
+ * pre-source schema. Idempotent: loadTable's probe leaves an existing,
+ * current table untouched. Runs during initialization when Japanese is an
+ * enabled language, and on demand when the user enables it in Settings.
+ */
+async function seedJapaneseWordList(
+  onProbe?: (seeding: boolean) => void
+): Promise<void> {
+  // Migration: databases created before `priority`/`source` existed hold an
+  // older `japanese_word_list`. The table is fully regenerable from the
+  // committed seeds, so drop it and let loadTable re-seed with the current
+  // schema.
+  const japaneseTableInfo = await queryDictionary(
+    "PRAGMA table_info(japanese_word_list);"
+  );
+  const japaneseTableRows: Array<Array<any>> = japaneseTableInfo.values ?? [];
+  const japaneseTableExists = japaneseTableRows.length > 0;
+  const hasPriorityColumn = japaneseTableRows.some(
+    (row) => row[1] === "priority"
+  );
+  const hasSourceColumn = japaneseTableRows.some(
+    (row) => row[1] === "source"
+  );
+  if (japaneseTableExists && (!hasPriorityColumn || !hasSourceColumn)) {
+    console.log(
+      "Migrating japanese_word_list: dropping pre-source table to re-seed all sources."
+    );
+    await queryDictionary("DROP TABLE IF EXISTS japanese_word_list;");
+  }
+  const japaneseWordListSeeds = await getJapaneseWordListSeeds();
+  console.log(
+    `Seeding japanese_word_list from ${japaneseWordListSeeds
+      .map((s) => s.source)
+      .join(", ")}.`
+  );
+  await loadTable(
+    japaneseWordListSchema,
+    japaneseWordListSeeds.map((seed) => seed.sql),
+    "SELECT * FROM japanese_word_list LIMIT 1;",
+    onProbe
+  );
+}
+
+/**
+ * Seeds the Chinese word list if it is missing. Idempotent, like
+ * seedJapaneseWordList; runs when Chinese is an enabled language.
+ */
+async function seedChineseWordList(
+  onProbe?: (seeding: boolean) => void
+): Promise<void> {
+  // The table is new, so there is no legacy variant to migrate: loadTable's
+  // probe seeds it on first run and leaves it untouched afterwards.
+  const chineseWordListSeeds = await getChineseWordListSeeds();
+  console.log(
+    `Seeding chinese_word_list from ${chineseWordListSeeds
+      .map((s) => s.source)
+      .join(", ")}.`
+  );
+  await loadTable(
+    chineseWordListSchema,
+    chineseWordListSeeds.map((seed) => seed.sql),
+    "SELECT * FROM chinese_word_list LIMIT 1;",
+    onProbe
+  );
+}
 
 function assertCharacter(maybeCharacter: string) {
   if (maybeCharacter.length != 1) {
@@ -1294,34 +1330,52 @@ export async function fuzzySearch(searchQuery: string): Promise<Array<Word>> {
   // the hangul-only kengdic entry, but the hanja-bearing rows (言語, 언어)
   // must still show up. The LIKE searches below find exact matches too, and
   // wordRelevanceSort puts them first.
+  //
+  // Only the languages enabled in Settings are searched; the setting read
+  // falls back to the defaults (Korean only) when the settings table is not
+  // there yet.
+  const enabledLanguages = await getEnabledLanguages();
+  const languagePriority = await getLanguagePriority();
   let words: Array<Word> = [];
   // Always search with the raw query so Hangul and English lookups keep working.
-  words = words.concat(await searchForCardWithHanja(searchQuery));
-  words = words.concat(await searchForCardWithHangul(searchQuery));
-  words = words.concat(await searchForCardWithEnglish(searchQuery));
+  if (enabledLanguages.includes("kr")) {
+    words = words.concat(await searchForCardWithHanja(searchQuery));
+    words = words.concat(await searchForCardWithHangul(searchQuery));
+    words = words.concat(await searchForCardWithEnglish(searchQuery));
+  }
   // Japanese words match on kanji (hanja column) and kana (reading column);
   // hangul queries simply never match Japanese rows, which have no hangul.
-  words = words.concat(await searchJapaneseWordWithHanja(searchQuery));
-  words = words.concat(await searchJapaneseWordWithReading(searchQuery));
-  words = words.concat(await searchJapaneseWordWithEnglish(searchQuery));
+  if (enabledLanguages.includes("jp")) {
+    words = words.concat(await searchJapaneseWordWithHanja(searchQuery));
+    words = words.concat(await searchJapaneseWordWithReading(searchQuery));
+    words = words.concat(await searchJapaneseWordWithEnglish(searchQuery));
+  }
   // Chinese words match on their headword (hanja column, traditional or
   // simplified) and pinyin (reading column).
-  words = words.concat(await searchChineseWordWithHanja(searchQuery));
-  words = words.concat(await searchChineseWordWithReading(searchQuery));
-  words = words.concat(await searchChineseWordWithEnglish(searchQuery));
+  if (enabledLanguages.includes("cn")) {
+    words = words.concat(await searchChineseWordWithHanja(searchQuery));
+    words = words.concat(await searchChineseWordWithReading(searchQuery));
+    words = words.concat(await searchChineseWordWithEnglish(searchQuery));
+  }
   const mappedQuery = mapKanjiVariants(searchQuery);
   if (mappedQuery !== searchQuery) {
     // Additionally search using the variant-mapped query so that e.g. a
     // traditional-form query (韓國) also reaches shinjitai rows (韓国).
-    words = words.concat(await searchForCardWithHanja(mappedQuery));
-    words = words.concat(await searchForCardWithHangul(mappedQuery));
-    words = words.concat(await searchForCardWithEnglish(mappedQuery));
-    words = words.concat(await searchJapaneseWordWithHanja(mappedQuery));
-    words = words.concat(await searchJapaneseWordWithReading(mappedQuery));
-    words = words.concat(await searchJapaneseWordWithEnglish(mappedQuery));
-    words = words.concat(await searchChineseWordWithHanja(mappedQuery));
-    words = words.concat(await searchChineseWordWithReading(mappedQuery));
-    words = words.concat(await searchChineseWordWithEnglish(mappedQuery));
+    if (enabledLanguages.includes("kr")) {
+      words = words.concat(await searchForCardWithHanja(mappedQuery));
+      words = words.concat(await searchForCardWithHangul(mappedQuery));
+      words = words.concat(await searchForCardWithEnglish(mappedQuery));
+    }
+    if (enabledLanguages.includes("jp")) {
+      words = words.concat(await searchJapaneseWordWithHanja(mappedQuery));
+      words = words.concat(await searchJapaneseWordWithReading(mappedQuery));
+      words = words.concat(await searchJapaneseWordWithEnglish(mappedQuery));
+    }
+    if (enabledLanguages.includes("cn")) {
+      words = words.concat(await searchChineseWordWithHanja(mappedQuery));
+      words = words.concat(await searchChineseWordWithReading(mappedQuery));
+      words = words.concat(await searchChineseWordWithEnglish(mappedQuery));
+    }
   }
   if (containsHangul(searchQuery)) {
     // Hangul queries never match Japanese or Chinese rows directly (they
@@ -1334,13 +1388,26 @@ export async function fuzzySearch(searchQuery: string): Promise<Array<Word>> {
       for (const variant of [hanja, mapKanjiVariants(hanja)]) {
         if (variant !== searchQuery && !alreadySearched.has(variant)) {
           alreadySearched.add(variant);
-          words = words.concat(await searchJapaneseWordWithHanja(variant));
-          words = words.concat(await searchChineseWordWithHanja(variant));
+          if (enabledLanguages.includes("jp")) {
+            words = words.concat(await searchJapaneseWordWithHanja(variant));
+          }
+          if (enabledLanguages.includes("cn")) {
+            words = words.concat(await searchChineseWordWithHanja(variant));
+          }
         }
       }
     }
   }
-  words.sort(wordRelevanceSort);
+  // The language priority from Settings is the primary ordering: words from
+  // higher-priority languages come first. Within a language, the existing
+  // relevance rules decide (curated sources, exact matches, commonness).
+  const priorityRank = (word: Word): number => {
+    const rank = languagePriority.indexOf(word.lang);
+    return rank === -1 ? languagePriority.length : rank;
+  };
+  words.sort(
+    (a, b) => priorityRank(a) - priorityRank(b) || wordRelevanceSort(a, b)
+  );
   return words;
 }
 
@@ -1404,6 +1471,155 @@ export async function getScratchpadOpen(): Promise<boolean> {
 export async function setScratchpadOpen(open: boolean): Promise<void> {
   const res = await queryDictionary(
     `INSERT INTO settings(key, value) VALUES ('scratchpad_open', '${open ? "true" : "false"}')
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value;`
+  );
+  if (res.error !== undefined) {
+    throw new Error(res.error);
+  }
+}
+
+/** Every language the app supports, in canonical order. */
+export const SUPPORTED_LANGUAGES: ReadonlyArray<WordLanguage> = [
+  "kr",
+  "jp",
+  "cn",
+];
+
+/** Enabled languages on a fresh install: Korean only. */
+export const DEFAULT_ENABLED_LANGUAGES: ReadonlyArray<WordLanguage> = ["kr"];
+
+/** Default search ordering: Korean, then Japanese, then Chinese. */
+export const DEFAULT_LANGUAGE_PRIORITY: ReadonlyArray<WordLanguage> = [
+  "kr",
+  "jp",
+  "cn",
+];
+
+/**
+ * Parses a stored language setting (a JSON array like ["kr","jp"]) into a
+ * list of known languages, falling back to `fallback` when the value is
+ * missing, corrupt, or empty. Duplicates are removed, keeping the first
+ * occurrence. When `requireKorean` is set, Korean is prepended if absent:
+ * the core dictionary can never be disabled.
+ */
+const parseLanguageSetting = (
+  raw: string | undefined,
+  fallback: ReadonlyArray<WordLanguage>,
+  requireKorean: boolean
+): Array<WordLanguage> => {
+  let parsed: Array<WordLanguage> = [];
+  if (raw !== undefined) {
+    try {
+      const value = JSON.parse(raw);
+      if (Array.isArray(value)) {
+        parsed = value.filter(
+          (lang): lang is WordLanguage =>
+            lang === "kr" || lang === "jp" || lang === "cn"
+        );
+      }
+    } catch {
+      // Corrupt value: fall through to the fallback.
+    }
+  }
+  const languages: Array<WordLanguage> = [];
+  for (const lang of parsed.length > 0 ? parsed : fallback) {
+    if (!languages.includes(lang)) {
+      languages.push(lang);
+    }
+  }
+  if (requireKorean && !languages.includes("kr")) {
+    languages.unshift("kr");
+  }
+  return languages;
+};
+
+/**
+ * Reads a language setting from the settings table. Returns the fallback
+ * when the table or key is missing — a fresh database has no settings table
+ * until initialization creates it — so callers never have to handle the
+ * "not configured yet" case.
+ */
+const readLanguageSetting = async (
+  key: string,
+  fallback: ReadonlyArray<WordLanguage>,
+  requireKorean: boolean
+): Promise<Array<WordLanguage>> => {
+  const res = await queryDictionary(
+    `SELECT value FROM settings WHERE key = '${key}';`
+  );
+  if (res.error !== undefined) {
+    return [...fallback];
+  }
+  const row = res.values?.[0];
+  return parseLanguageSetting(
+    typeof row?.[0] === "string" ? row[0] : undefined,
+    fallback,
+    requireKorean
+  );
+};
+
+/**
+ * The languages whose words are seeded and appear in search results.
+ * Defaults to Korean only; Korean can never be disabled. Persisted in the
+ * settings table as a JSON array under `enabled_languages`.
+ */
+export async function getEnabledLanguages(): Promise<Array<WordLanguage>> {
+  return readLanguageSetting(
+    "enabled_languages",
+    DEFAULT_ENABLED_LANGUAGES,
+    true
+  );
+}
+
+/**
+ * Persists the enabled languages, seeding the word lists of any language
+ * that was just enabled. A fresh install only seeds Korean, so enabling
+ * Japanese or Chinese for the first time must seed it here (loadTable's
+ * probe makes the seeding idempotent for languages that were already
+ * seeded and then disabled).
+ */
+export async function setEnabledLanguages(
+  languages: ReadonlyArray<WordLanguage>
+): Promise<void> {
+  const previous = await getEnabledLanguages();
+  // Seed before writing the setting so a failed seed leaves the setting
+  // untouched and the user can simply retry.
+  if (languages.includes("jp") && !previous.includes("jp")) {
+    await seedJapaneseWordList();
+  }
+  if (languages.includes("cn") && !previous.includes("cn")) {
+    await seedChineseWordList();
+  }
+  const value = JSON.stringify([...languages]);
+  const res = await queryDictionary(
+    `INSERT INTO settings(key, value) VALUES ('enabled_languages', '${value}')
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value;`
+  );
+  if (res.error !== undefined) {
+    throw new Error(res.error);
+  }
+}
+
+/**
+ * The language ordering used to rank search results: words from
+ * higher-priority languages come first, and within a language the existing
+ * relevance rules decide. Defaults to Korean, Japanese, Chinese. Persisted
+ * in the settings table as a JSON array under `language_priority`.
+ */
+export async function getLanguagePriority(): Promise<Array<WordLanguage>> {
+  return readLanguageSetting(
+    "language_priority",
+    DEFAULT_LANGUAGE_PRIORITY,
+    false
+  );
+}
+
+export async function setLanguagePriority(
+  languages: ReadonlyArray<WordLanguage>
+): Promise<void> {
+  const value = JSON.stringify([...languages]);
+  const res = await queryDictionary(
+    `INSERT INTO settings(key, value) VALUES ('language_priority', '${value}')
      ON CONFLICT(key) DO UPDATE SET value = excluded.value;`
   );
   if (res.error !== undefined) {

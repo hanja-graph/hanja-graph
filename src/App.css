@@ -802,3 +802,44 @@ body:has(.study-root) {
     calc(12px + env(safe-area-inset-bottom, 0px));
   box-sizing: border-box;
 }
+
+/* Settings page */
+.settings-language-list,
+.settings-priority-list {
+  list-style: none;
+  margin: 8px 0;
+  padding: 0;
+}
+.settings-language-list li,
+.settings-priority-list li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 0;
+}
+.settings-language-list label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.settings-priority-list li {
+  justify-content: space-between;
+}
+.settings-priority-buttons {
+  display: flex;
+  gap: 6px;
+}
+.settings-priority-disabled {
+  opacity: 0.5;
+}
+.settings-priority-list button {
+  min-width: 2.2em;
+  min-height: 2.2em;
+}
+.settings-status {
+  color: var(--chip-text);
+  font-style: italic;
+}
+.settings-error {
+  color: var(--error);
+}

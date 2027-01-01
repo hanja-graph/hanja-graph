@@ -10,6 +10,7 @@ import SearchView from "./components/SearchView";
 import DeckView from "./components/DeckView";
 import SyncView from "./components/SyncView";
 import About from "./components/AboutView";
+import SettingsView from "./components/SettingsView";
 import {
   initializeAndSeedDictionary,
   SeedProgress,
@@ -133,6 +134,7 @@ export default function App() {
               <Route path=":searchQuery" element={<SearchView />} />
             </Route>
             <Route path="sync" element={<SyncView />} />
+            <Route path="settings" element={<SettingsView />} />
             <Route path="about" element={<About />} />
             <Route path="db" element={<DbBrowser />} />
             <Route path="card">
@@ -203,8 +205,8 @@ function Layout() {
           <Link to="/sync" title="Sync">
             🔄<span className="app-nav-label"> Sync</span>
           </Link>
-          <Link to="/about" title="About">
-            ℹ️<span className="app-nav-label"> About</span>
+          <Link to="/settings" title="Settings">
+            ⚙️<span className="app-nav-label"> Settings</span>
           </Link>
           {debug && (
             <Link to="/db" title="Database">
