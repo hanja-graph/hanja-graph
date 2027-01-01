@@ -205,13 +205,9 @@ export default class StudyView extends React.Component<
    * 0..1 through the standard Pointer Events API, mapped here to a
    * light-to-heavy pen nib. Contacts without pressure (finger, mouse) keep
    * a fixed width.
-   *
-   * NOTE: the range is deliberately exaggerated while verifying that
-   * pressure reaches the page on the target device; tune it back down
-   * (e.g. 1.5..5.5) once confirmed.
    */
-  private static readonly MIN_PEN_WIDTH = 1;
-  private static readonly MAX_PEN_WIDTH = 15;
+  private static readonly MIN_PEN_WIDTH = 1.25;
+  private static readonly MAX_PEN_WIDTH = 10;
   private static readonly FIXED_WIDTH = 3;
 
   private widthForPressure(pressure: number | null): number {
