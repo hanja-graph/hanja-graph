@@ -167,13 +167,17 @@ export default class StudyView extends React.Component<
   private onPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (e.pointerType === "pen") {
       this.stylusSeen = true;
+      // A pen contact always (re)starts a stroke. iOS Safari can delay or
+      // drop the pointerup after a quick pencil lift, which would leave
+      // drawingPointerId stuck and swallow the next stroke for a few
+      // hundred ms; taking over means the previous stroke simply ends
+      // where it stopped.
     } else if (this.stylusSeen) {
       // A stylus is attached to this device: finger touches and mouse
       // drags are stray contact (palms, rests), not drawing input.
       return;
-    }
-    if (this.drawingPointerId !== null) {
-      // Already a stroke in progress; ignore extra pointers.
+    } else if (this.drawingPointerId !== null) {
+      // Already a stroke in progress; ignore extra fingers.
       return;
     }
     e.preventDefault();
@@ -319,6 +323,7 @@ export default class StudyView extends React.Component<
               onPointerMove={this.onPointerMove}
               onPointerUp={this.onPointerEnd}
               onPointerCancel={this.onPointerEnd}
+              onLostPointerCapture={this.onPointerEnd}
             />
             <button
               className="study-eraser"
