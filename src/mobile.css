@@ -28,4 +28,10 @@
   .word-table td:nth-child(-n + 2) {
     width: 4em;
   }
+
+  /* The deck menu keeps its name column dominant on phones too; the
+     mode columns stay compact. */
+  .deck-table td:first-child {
+    width: 30%;
+  }
 }

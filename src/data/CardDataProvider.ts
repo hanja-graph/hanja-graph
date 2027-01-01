@@ -355,6 +355,73 @@ ${legacyValues.join(",\n")};`
       throw new Error(`reviews migration failed to swap tables: ${swapResult.error}`);
     }
   }
+  // Migration: databases created before per-mode review stores hold a
+  // `reviews` table without the `mode` column. Rebuild it the same way as
+  // above — copy every row through as mode 'backward' (the mode that
+  // predates the feature), then swap the tables.
+  const reviewsModeInfo = await queryDictionary("PRAGMA table_info(reviews);");
+  const reviewsModeRows: Array<Array<any>> = reviewsModeInfo.values ?? [];
+  const reviewsHasMode = reviewsModeRows.some((row) => row[1] === "mode");
+  if (reviewsModeRows.length > 0 && !reviewsHasMode) {
+    console.log(
+      "Migrating reviews: adding the mode column (legacy rows become 'backward')."
+    );
+    await queryDictionary("DROP TABLE IF EXISTS reviews_new;");
+    const stagingSchema = reviewsSchema.replace(
+      "CREATE TABLE reviews(",
+      "CREATE TABLE reviews_new("
+    );
+    const createResult = await queryDictionary(stagingSchema);
+    if (createResult.error !== undefined) {
+      throw new Error(
+        `reviews mode migration failed to create staging table: ${createResult.error}`
+      );
+    }
+    const preModeReviews = await queryDictionary(
+      "SELECT hanja, hangul, state, step, stability, difficulty, due, last_reviewed FROM reviews;"
+    );
+    if (preModeReviews.error !== undefined) {
+      throw new Error(
+        `reviews mode migration failed to read rows: ${preModeReviews.error}`
+      );
+    }
+    const preModeValues: Array<string> = [];
+    for (const elem of preModeReviews.values ?? []) {
+      // elem[0] hanja, elem[1] hangul, elem[2] state, elem[3] step,
+      // elem[4] stability, elem[5] difficulty, elem[6] due,
+      // elem[7] last_reviewed.
+      preModeValues.push(
+        `(${buildHanjaString(elem[0])}, '${elem[1]}', 'backward', ${elem[2]}, ${
+          elem[3] === null ? "NULL" : elem[3]
+        }, ${elem[4] === null ? "NULL" : elem[4]}, ${
+          elem[5] === null ? "NULL" : elem[5]
+        }, '${formatSqlDateTime(elem[6])}', ${
+          elem[7] === null
+            ? "NULL"
+            : `'${formatSqlDateTime(elem[7])}'`
+        })`
+      );
+    }
+    if (preModeValues.length > 0) {
+      const copyResult = await queryDictionary(
+        `INSERT INTO reviews_new(hanja, hangul, mode, state, step, stability, difficulty, due, last_reviewed) VALUES
+${preModeValues.join(",\n")};`
+      );
+      if (copyResult.error !== undefined) {
+        throw new Error(
+          `reviews mode migration failed to copy rows: ${copyResult.error}`
+        );
+      }
+    }
+    const swapResult = await queryDictionary(
+      "DROP TABLE reviews;ALTER TABLE reviews_new RENAME TO reviews;"
+    );
+    if (swapResult.error !== undefined) {
+      throw new Error(
+        `reviews mode migration failed to swap tables: ${swapResult.error}`
+      );
+    }
+  }
   await loadTable(
     reviewsSchema,
     [reviewsData],
@@ -723,6 +790,25 @@ export class Deck {
   constructor(readonly name: string) {}
 }
 
+/**
+ * The review modes the app supports. Each mode keeps its own schedule for
+ * the same card in the reviews table (see src/assets/schemas/reviews.sql).
+ * - "forward": Aa->글 — English shown, Hanja revealed via the full card.
+ * - "backward": 글->Aa — the original study mode.
+ * - "characters": 漢字 — per-character Hanja buttons.
+ * - "practice": 練習 — handwriting / text-input practice.
+ */
+export type StudyMode = "forward" | "backward" | "characters" | "practice";
+
+export const DEFAULT_STUDY_MODE: StudyMode = "backward";
+
+export const STUDY_MODES: ReadonlyArray<StudyMode> = [
+  "forward",
+  "backward",
+  "characters",
+  "practice",
+];
+
 export interface CardReviewStateEntry {
   readonly word: Word;
   cardReviewState: FSRSCard;
@@ -735,6 +821,7 @@ export interface DeckReviewManifest {
 export interface ReviewDump {
   hanja: Array<string>;
   hangul: Array<string>;
+  mode: Array<string>;
   state: Array<number>;
   step: Array<number | null>;
   stability: Array<number | null>;
@@ -762,9 +849,16 @@ export interface UserDataDump {
 }
 
 export const validateReviewDump = (obj: any): ReviewDump => {
+  // Dumps written before per-mode review stores have no `mode` field.
+  // Treat them as all-backward rather than rejecting them.
+  if (obj["mode"] === undefined) {
+    const count = obj["hanja"].length;
+    obj = { ...obj, mode: new Array(count).fill(DEFAULT_STUDY_MODE) };
+  }
   const fields = [
     "hanja",
     "hangul",
+    "mode",
     "state",
     "step",
     "stability",
@@ -1478,6 +1572,33 @@ export async function setScratchpadOpen(open: boolean): Promise<void> {
   }
 }
 
+/**
+ * Whether practice mode uses a text input instead of the scratch pad
+ * (stylus drawing surface). Persisted in the settings table so the
+ * choice survives review sessions and page loads. Defaults to false
+ * (handwriting).
+ */
+export async function getPracticeTextInput(): Promise<boolean> {
+  const res = await queryDictionary(
+    "SELECT value FROM settings WHERE key = 'practice_text_input';"
+  );
+  if (res.error !== undefined) {
+    throw new Error(res.error);
+  }
+  const row = res.values?.[0];
+  return typeof row?.[0] === "string" ? row[0] === "true" : false;
+}
+
+export async function setPracticeTextInput(on: boolean): Promise<void> {
+  const res = await queryDictionary(
+    `INSERT INTO settings(key, value) VALUES ('practice_text_input', '${on ? "true" : "false"}')
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value;`
+  );
+  if (res.error !== undefined) {
+    throw new Error(res.error);
+  }
+}
+
 /** Every language the app supports, in canonical order. */
 export const SUPPORTED_LANGUAGES: ReadonlyArray<WordLanguage> = [
   "kr",
@@ -1665,7 +1786,8 @@ const cardFromReviewRow = (elem: Array<any>): FSRSCard => {
 };
 
 export async function getCardsForDeck(
-  deckName: string
+  deckName: string,
+  mode: StudyMode = DEFAULT_STUDY_MODE
 ): Promise<DeckReviewManifest> {
   const query = `SELECT tags.hanja as hanja, 
     tags.hangul AS hangul, 
@@ -1679,6 +1801,7 @@ export async function getCardsForDeck(
   LEFT JOIN reviews
     ON tags.hanja = reviews.hanja 
       AND tags.hangul = reviews.hangul 
+      AND reviews.mode = '${mode}'
   WHERE tags.name = '${deckName}';`;
   const res = await queryDictionary(query);
   let states: Array<CardReviewStateEntry> = [];
@@ -1704,7 +1827,8 @@ export async function getCardsForDeck(
 }
 
 export async function getReviewBatch(
-  deckName: string
+  deckName: string,
+  mode: StudyMode = DEFAULT_STUDY_MODE
 ): Promise<DeckReviewManifest> {
   const query = `
   SELECT tags.hanja as hanja, 
@@ -1718,7 +1842,8 @@ export async function getReviewBatch(
   FROM tags
   LEFT OUTER JOIN reviews ON
     tags.hanja = reviews.hanja AND
-    tags.hangul = reviews.hangul
+    tags.hangul = reviews.hangul AND
+    reviews.mode = '${mode}'
   WHERE tags.name = '${deckName}'
     AND (reviews.due IS NULL OR reviews.due <= datetime('now'));
   `;
@@ -1752,12 +1877,13 @@ const buildHanjaString = (hanja: string | null) => {
 export async function postReview(
   hanja: string | null,
   hangul: string,
-  card: FSRSCard
+  card: FSRSCard,
+  mode: StudyMode = DEFAULT_STUDY_MODE
 ): Promise<void> {
-  const query = `INSERT INTO reviews(hanja, hangul, state, step, stability, difficulty, due, last_reviewed) VALUES
+  const query = `INSERT INTO reviews(hanja, hangul, mode, state, step, stability, difficulty, due, last_reviewed) VALUES
 (${buildHanjaString(
     hanja
-  )}, '${hangul}', ${card.state}, ${card.step === null ? "NULL" : card.step}, ${
+  )}, '${hangul}', '${mode}', ${card.state}, ${card.step === null ? "NULL" : card.step}, ${
     card.stability === null ? "NULL" : card.stability
   }, ${card.difficulty === null ? "NULL" : card.difficulty}, '${formatSqlDateTime(
     card.due
@@ -1766,7 +1892,7 @@ export async function postReview(
       ? "NULL"
       : `'${formatSqlDateTime(card.lastReview)}'`
   })
-  ON CONFLICT(hanja, hangul) DO UPDATE SET
+  ON CONFLICT(hanja, hangul, mode) DO UPDATE SET
       state = excluded.state,
       step = excluded.step,
       stability = excluded.stability,
@@ -1840,7 +1966,7 @@ export async function removeCardFromDeck(
 }
 
 export async function dumpUserData(): Promise<UserDataDump> {
-  let query = `SELECT hanja, hangul, state, step, stability, difficulty, due, last_reviewed FROM reviews;`;
+  let query = `SELECT hanja, hangul, mode, state, step, stability, difficulty, due, last_reviewed FROM reviews;`;
   let res = await queryDictionary(query);
   if (res.error !== undefined) {
     throw new Error(res.error);
@@ -1849,6 +1975,7 @@ export async function dumpUserData(): Promise<UserDataDump> {
     reviews: {
       hanja: [],
       hangul: [],
+      mode: [],
       state: [],
       step: [],
       stability: [],
@@ -1870,12 +1997,13 @@ export async function dumpUserData(): Promise<UserDataDump> {
   for (const elem of res.values) {
     dump.reviews.hanja.push(elem[0]);
     dump.reviews.hangul.push(elem[1]);
-    dump.reviews.state.push(elem[2]);
-    dump.reviews.step.push(elem[3]);
-    dump.reviews.stability.push(elem[4]);
-    dump.reviews.difficulty.push(elem[5]);
-    dump.reviews.due.push(elem[6]);
-    dump.reviews.lastReviewed.push(elem[7]);
+    dump.reviews.mode.push(elem[2]);
+    dump.reviews.state.push(elem[3]);
+    dump.reviews.step.push(elem[4]);
+    dump.reviews.stability.push(elem[5]);
+    dump.reviews.difficulty.push(elem[6]);
+    dump.reviews.due.push(elem[7]);
+    dump.reviews.lastReviewed.push(elem[8]);
   }
   query = `SELECT hanja, hangul, name FROM tags;`;
   res = await queryDictionary(query);
@@ -1930,11 +2058,11 @@ export async function importUserDataDump(dump: UserDataDump): Promise<void> {
         ? `${value}`
         : `'${value}'`;
   query +=
-    "INSERT INTO reviews(hanja, hangul, state, step, stability, difficulty, due, last_reviewed) VALUES\n";
+    "INSERT INTO reviews(hanja, hangul, mode, state, step, stability, difficulty, due, last_reviewed) VALUES\n";
   while (i < dump.reviews.hanja.length) {
     query += `(${buildHanjaString(dump.reviews.hanja[i])}, '${
       dump.reviews.hangul[i]
-    }', ${dump.reviews.state[i]}, ${sqlValue(
+    }', '${dump.reviews.mode[i]}', ${dump.reviews.state[i]}, ${sqlValue(
       dump.reviews.step[i]
     )}, ${sqlValue(dump.reviews.stability[i])}, ${sqlValue(
       dump.reviews.difficulty[i]
@@ -1949,7 +2077,7 @@ export async function importUserDataDump(dump: UserDataDump): Promise<void> {
     i++;
   }
   query += `
-  ON CONFLICT(hanja, hangul) DO UPDATE SET
+  ON CONFLICT(hanja, hangul, mode) DO UPDATE SET
     state=excluded.state,
     step=excluded.step,
     stability=excluded.stability,

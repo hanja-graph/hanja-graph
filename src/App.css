@@ -209,6 +209,24 @@ li { padding: 10px 0px 0px; }
   text-align: center;
 }
 
+/* Deck menu: the deck name, four mode columns, and an edit glyph. The
+   name takes the lion's share of the width; the mode columns are compact
+   and centered, and the edit column stays narrow. */
+.deck-table td:nth-child(-n + 2) {
+  width: auto;
+}
+.deck-table td:first-child {
+  width: 34%;
+}
+.deck-table th,
+.deck-table td {
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.deck-table td:last-child {
+  width: 3em;
+}
+
 /* The deck browser's remove control: a red trash can. The global button
    font size is huge, so the icon opts back down to a body-friendly size
    and the glyph scales with it. */
@@ -657,6 +675,25 @@ body:has(.study-root) {
   height: 100%;
   /* Drawing must never scroll or zoom the page. */
   touch-action: none;
+}
+
+/* Practice mode's text input: fills the same region the scratch pad
+   occupies, styled like the page text so typed practice reads like the
+   card. The OS input method (IME) handles composition. */
+.study-text-input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  box-sizing: border-box;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--chip-bg);
+  color: var(--chip-text);
+  font-size: 1.2em;
+  font-family: inherit;
+  resize: none;
 }
 
 /* Corner controls: the word-info link and the pen toggle live together in

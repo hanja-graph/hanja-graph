@@ -12,8 +12,11 @@ import SyncView from "./components/SyncView";
 import About from "./components/AboutView";
 import SettingsView from "./components/SettingsView";
 import {
+  DEFAULT_STUDY_MODE,
   initializeAndSeedDictionary,
   SeedProgress,
+  STUDY_MODES,
+  StudyMode,
 } from "./data/CardDataProvider";
 
 import {
@@ -152,6 +155,7 @@ export default function App() {
             <Route path="study">
               <Route index element={<StudyWrapper />} />
               <Route path=":deckName" element={<StudyWrapper />} />
+              <Route path=":deckName/:mode" element={<StudyWrapper />} />
             </Route>
             <Route path="editDeck">
               <Route index element={<DeckView />} />
@@ -274,13 +278,18 @@ function WordWrapper(props: { lang: "jp" | "kr" | "cn" }) {
 }
 
 function StudyWrapper() {
-  let { deckName } = useParams();
+  let { deckName, mode } = useParams();
   if (deckName == undefined) {
     return <div></div>;
   }
+  // A missing or unknown mode falls back to the original study mode.
+  const studyMode: StudyMode =
+    mode != undefined && (STUDY_MODES as readonly string[]).includes(mode)
+      ? (mode as StudyMode)
+      : DEFAULT_STUDY_MODE;
   return (
     <div>
-      <StudyView deckName={deckName} />
+      <StudyView deckName={deckName} mode={studyMode} />
     </div>
   );
 }

@@ -1,7 +1,20 @@
 import React from "react";
 import "reactjs-popup/dist/index.css";
 import { Link } from "react-router-dom";
-import { Deck, getDecks } from "../data/CardDataProvider.js";
+import {
+  Deck,
+  getDecks,
+  STUDY_MODES,
+  StudyMode,
+} from "../data/CardDataProvider.js";
+
+// Short labels for the deck menu's mode columns (see StudyMode).
+const MODE_LABELS: Record<StudyMode, string> = {
+  forward: "Aa->글",
+  backward: "글->Aa",
+  characters: "漢字",
+  practice: "練習",
+};
 
 class DecksViewProps {
   constructor() {}
@@ -35,27 +48,45 @@ export default class DecksView extends React.Component<
   }
 
   render() {
-    let links = [];
     if (this.state.decks === undefined) {
       return <div>Loading</div>;
-    }
-    let i = 0;
-    for (const deck of this.state.decks) {
-      i++;
-      links.push(
-        <li key={i}>
-          {deck.name}
-          {" - "}
-          <Link to={`/study/${deck.name}`}>study</Link>
-          {", "}
-          <Link to={`/editDeck/${deck.name}`}>edit</Link>
-        </li>
-      );
     }
     return (
       <div>
         <h2>Decks</h2>
-        <div>{links}</div>
+        {/* One row per deck: the deck name, one column per review mode
+            (each linking straight into that mode's session), and an
+            edit glyph in the last column. */}
+        <table className="word-table deck-table">
+          <thead>
+            <tr>
+              <th>Deck</th>
+              {STUDY_MODES.map((mode) => (
+                <th key={mode}>{MODE_LABELS[mode]}</th>
+              ))}
+              <th></th>
+            </tr>
+          </thead>
+          <tbody>
+            {this.state.decks.map((deck) => (
+              <tr key={deck.name}>
+                <td>{deck.name}</td>
+                {STUDY_MODES.map((mode) => (
+                  <td key={mode}>
+                    <Link to={`/study/${deck.name}/${mode}`}>
+                      {MODE_LABELS[mode]}
+                    </Link>
+                  </td>
+                ))}
+                <td>
+                  <Link to={`/editDeck/${deck.name}`} title="Edit deck">
+                    ✏️
+                  </Link>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
       </div>
     );
   }

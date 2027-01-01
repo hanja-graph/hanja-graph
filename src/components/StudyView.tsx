@@ -2,10 +2,13 @@ import React from "react";
 
 import {
   DeckReviewManifest,
+  getPracticeTextInput,
   getReviewBatch,
   getScratchpadOpen,
   postReview,
+  setPracticeTextInput,
   setScratchpadOpen,
+  StudyMode,
 } from "../data/CardDataProvider.js";
 import CardView from "./CardView";
 import WordView from "./WordView";
@@ -13,7 +16,12 @@ import WordView from "./WordView";
 import { Rating, State, reviewCard } from "../scheduler/FSRS";
 
 class StudyViewProps {
-  constructor(readonly deckName: string) {}
+  constructor(
+    readonly deckName: string,
+    // Which review mode this session runs; each mode keeps its own
+    // schedule (see StudyMode).
+    readonly mode: StudyMode
+  ) {}
 }
 export class StudyViewState {
   constructor(
@@ -35,7 +43,15 @@ export class StudyViewState {
     // True while the word-info view is shown as an overlay above the card.
     // The overlay keeps the study state (queue, scratch pad) alive instead
     // of navigating to a separate word page.
-    readonly showWord: boolean = false
+    readonly showWord: boolean = false,
+    // Practice mode only: true while the input area is a text box instead
+    // of the scratch pad. Like the scratch pad's open/closed flag it is a
+    // global setting (see getPracticeTextInput).
+    readonly practiceTextInput: boolean = false,
+    // Practice mode only: the text box contents. Held in component state
+    // (like the scratch pad's strokes) so switching between the two inputs
+    // preserves both; it clears on every rating, like the pad.
+    readonly practiceText: string = ""
   ) {}
 }
 
@@ -86,7 +102,7 @@ export default class StudyView extends React.Component<
   componentDidMount() {
     const queryData = async () => {
       try {
-        const deck = await getReviewBatch(this.props.deckName);
+        const deck = await getReviewBatch(this.props.deckName, this.props.mode);
         const queue = deck.reviewState.map((_, i) => i);
         this.setState({
           deck: deck,
@@ -104,6 +120,15 @@ export default class StudyView extends React.Component<
     getScratchpadOpen()
       .then((open) => this.setState({ scratchpad: open }))
       .catch((err) => console.error("Failed to load scratch pad setting:", err));
+    // Practice mode starts in whichever input (handwriting or text) was
+    // last chosen; the choice is a global setting like the scratch pad's.
+    if (this.props.mode === "practice") {
+      getPracticeTextInput()
+        .then((on) => this.setState({ practiceTextInput: on }))
+        .catch((err) =>
+          console.error("Failed to load practice input setting:", err)
+        );
+    }
   }
 
   componentDidUpdate(
@@ -420,6 +445,50 @@ export default class StudyView extends React.Component<
     );
   }
 
+  /**
+   * Practice mode: switch the input area between the scratch pad
+   * (handwriting) and the text box. Both contents survive the switch —
+   * the strokes live outside React state and the text in this.state —
+   * so switching back and forth preserves what was written.
+   */
+  private togglePracticeInput() {
+    const on = !this.state.practiceTextInput;
+    this.setState({ practiceTextInput: on });
+    setPracticeTextInput(on).catch((err) =>
+      console.error("Failed to save practice input setting:", err)
+    );
+  }
+
+  private onPracticeTextChange(
+    e: React.ChangeEvent<HTMLTextAreaElement>
+  ) {
+    this.setState({ practiceText: e.target.value });
+  }
+
+  /** The scratch pad drawing surface with its eraser button. */
+  private canvasWrap() {
+    return (
+      <div className="study-canvas-wrap">
+        <canvas
+          className="study-canvas"
+          ref={this.canvasRef}
+          onPointerDown={this.onPointerDown}
+          onPointerMove={this.onPointerMove}
+          onPointerUp={this.onPointerEnd}
+          onPointerCancel={this.onPointerEnd}
+          onLostPointerCapture={this.onPointerEnd}
+        />
+        <button
+          className="study-eraser"
+          title="Clear the scratch pad"
+          onClick={this.clearScratchpad.bind(this)}
+        >
+          🧽
+        </button>
+      </div>
+    );
+  }
+
   private showWordView() {
     this.setState({ showWord: true });
   }
@@ -436,12 +505,12 @@ export default class StudyView extends React.Component<
     const reviewed = reviewCard(rating, entry.cardReviewState);
     entry.cardReviewState = reviewed;
     // Update database with the new card state.
-    postReview(entry.word.hanja, entry.word.hangul, reviewed);
+    postReview(entry.word.hanja, entry.word.hangul, reviewed, this.props.mode);
 
     // The scratch pad is a per-card scratch space: it clears when a rating
     // is selected and the next card comes up. Repaint immediately, since
     // the pad stays open across ratings and would otherwise keep showing
-    // the previous card's ink.
+    // the previous card's ink. The practice text box clears the same way.
     this.clearScratchpad();
 
     queue.shift();
@@ -460,6 +529,8 @@ export default class StudyView extends React.Component<
       // The word overlay describes the card being reviewed; close it so
       // it cannot show the previous card's info.
       showWord: false,
+      // Practice mode's text box is per-card scratch space too.
+      practiceText: "",
     });
   }
 
@@ -475,11 +546,15 @@ export default class StudyView extends React.Component<
     }
     const entry = this.state.deck.reviewState[this.state.queue[0]];
     const scratchpad = this.state.scratchpad;
+    const practice = this.props.mode === "practice";
+    const practiceTextInput = this.state.practiceTextInput;
     return (
       <div className="study-root">
         {/* Corner controls: the word-info link and the pen toggle live
             together in the upper-right corner and never move between the
-            two layouts. */}
+            two layouts. In practice mode the pen button switches the
+            input area between handwriting and text input instead of
+            opening/closing the pad. */}
         <div className="study-corner">
           <button
             className="study-word-link"
@@ -490,20 +565,41 @@ export default class StudyView extends React.Component<
           </button>
           <button
             className="study-pen"
-            title={scratchpad ? "Close the scratch pad" : "Open the scratch pad"}
-            onClick={this.toggleScratchpad.bind(this)}
+            title={
+              practice
+                ? practiceTextInput
+                  ? "Switch to handwriting"
+                  : "Switch to text input"
+                : scratchpad
+                ? "Close the scratch pad"
+                : "Open the scratch pad"
+            }
+            onClick={
+              practice
+                ? this.togglePracticeInput.bind(this)
+                : this.toggleScratchpad.bind(this)
+            }
           >
-            🖊️
+            {practice && practiceTextInput ? "⌨️" : "🖊️"}
           </button>
         </div>
         <div
           className={
-            scratchpad ? "study-card-area scratchpad" : "study-card-area"
+            scratchpad || practice ? "study-card-area scratchpad" : "study-card-area"
           }
         >
-          <CardView hanjaHangul={entry.word.hanjaHangul} studyLayout></CardView>
+          <CardView
+            hanjaHangul={entry.word.hanjaHangul}
+            studyLayout
+            mode={this.props.mode}
+            onShowWord={this.showWordView.bind(this)}
+          ></CardView>
         </div>
-        <div className={scratchpad ? "study-ratings scratchpad" : "study-ratings"}>
+        <div
+          className={
+            scratchpad || practice ? "study-ratings scratchpad" : "study-ratings"
+          }
+        >
           <button className="again" onClick={this.onRate.bind(this, Rating.Again)}>
             Again
           </button>
@@ -517,25 +613,22 @@ export default class StudyView extends React.Component<
             Easy
           </button>
         </div>
-        {scratchpad ? (
-          <div className="study-canvas-wrap">
-            <canvas
-              className="study-canvas"
-              ref={this.canvasRef}
-              onPointerDown={this.onPointerDown}
-              onPointerMove={this.onPointerMove}
-              onPointerUp={this.onPointerEnd}
-              onPointerCancel={this.onPointerEnd}
-              onLostPointerCapture={this.onPointerEnd}
-            />
-            <button
-              className="study-eraser"
-              title="Clear the scratch pad"
-              onClick={this.clearScratchpad.bind(this)}
-            >
-              🧽
-            </button>
-          </div>
+        {practice ? (
+          practiceTextInput ? (
+            <div className="study-canvas-wrap">
+              <textarea
+                className="study-text-input"
+                value={this.state.practiceText}
+                onChange={this.onPracticeTextChange.bind(this)}
+                placeholder="Type the word or sentence…"
+                aria-label="Practice text input"
+              />
+            </div>
+          ) : (
+            this.canvasWrap()
+          )
+        ) : scratchpad ? (
+          this.canvasWrap()
         ) : null}
         {this.state.showWord ? (
           /* The word view pops above the card instead of navigating away,

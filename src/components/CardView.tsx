@@ -7,6 +7,7 @@ import {
   getJapaneseSiblingsForCharacter,
   getChineseSiblingsForCharacter,
   getHanjaReadingInfo,
+  StudyMode,
   Word,
 } from "../data/CardDataProvider.js";
 import { kHangulDisplay } from "../data/kHangul.js";
@@ -17,7 +18,14 @@ class CardViewProps {
     // Study page only: instead of the grow-to-fit reveal button, the gloss
     // gets its own fixed-size answer region (see .study-answer) that always
     // occupies the same space, so revealing a card never moves the page.
-    readonly studyLayout?: boolean
+    readonly studyLayout?: boolean,
+    // Study page only: which review mode the card belongs to. Each mode
+    // gets its own layout (see StudyMode); the word page omits it and
+    // keeps the original card.
+    readonly mode?: StudyMode,
+    // Forward mode only: the single "?" button opens the full-card overlay
+    // (the word view) instead of toggling the gloss in place.
+    readonly onShowWord?: () => void
   ) {}
 }
 
@@ -339,6 +347,21 @@ export default class CardView extends React.Component<
     });
   }
   render() {
+    // Forward mode (Aa->글): the gloss is always visible and the
+    // per-character buttons collapse into a single "?" that opens the
+    // full-card overlay (the word view) instead of revealing in place.
+    if (this.props.mode === "forward") {
+      return (
+        <div>
+          <div className="study-answer revealed">
+            {this.state.word?.english ?? ""}
+          </div>
+          <div>
+            <button onClick={this.props.onShowWord}>?</button>
+          </div>
+        </div>
+      );
+    }
     const rows = [];
     let extra = "";
     if (this.state.word) {
@@ -352,18 +375,33 @@ export default class CardView extends React.Component<
         usesHeadword && this.state.word.hanja != null
           ? Array.from(this.state.word.hanja)
           : Array.from(this.state.word.hangul);
-      for (let i = 0; i < chars.length; i++) {
+      // Characters mode (漢字): Korean cards label their buttons with the
+      // Hanja instead of the hangul reading, falling back to the hangul
+      // syllable where the word has no Hanja at that position.
+      const hanjaChars =
+        this.props.mode === "characters" &&
+        !usesHeadword &&
+        this.state.word.hanja != null
+          ? Array.from(this.state.word.hanja)
+          : null;
+      const displayChars =
+        hanjaChars != null
+          ? chars.map((ch, i) =>
+              i < hanjaChars.length ? hanjaChars[i] : ch
+            )
+          : chars;
+      for (let i = 0; i < displayChars.length; i++) {
         if (i < this.state.siblings.length) {
           if (this.state.siblings[i].hanja == null) {
             rows.push(
               <button key={i} disabled={true}>
-                {chars[i]}
+                {displayChars[i]}
               </button>
             );
           } else {
             rows.push(
               <Popup
-                trigger={<button>{chars[i]}</button>}
+                trigger={<button>{displayChars[i]}</button>}
                 position="right top"
                 key={i}
                 modal
@@ -395,7 +433,7 @@ export default class CardView extends React.Component<
             );
           }
         } else {
-          extra = extra + chars[i];
+          extra = extra + displayChars[i];
         }
       }
     }

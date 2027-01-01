@@ -1,6 +1,10 @@
 CREATE TABLE reviews(
   hanja TEXT NOT NULL,
   hangul TEXT NOT NULL,
+  -- Which review mode this progress row belongs to. The same card keeps
+  -- independent schedules per mode (forward / backward / characters /
+  -- practice). Legacy rows without a mode are migrated as 'backward'.
+  mode TEXT NOT NULL DEFAULT 'backward',
   -- FSRS-4.5 card state: 1 = Learning, 2 = Review, 3 = Relearning
   -- (see src/scheduler/FSRS.ts). A card with no row here is brand-new.
   state INTEGER NOT NULL,
@@ -16,6 +20,5 @@ CREATE TABLE reviews(
   last_reviewed DATETIME,
   FOREIGN KEY (hanja) REFERENCES word_list(hanja),
   FOREIGN KEY (hangul) REFERENCES word_list(hangul),
-  PRIMARY KEY (hanja, hangul),
-  CONSTRAINT UC_HanjaHangul UNIQUE (hanja,hangul)
+  PRIMARY KEY (hanja, hangul, mode)
 );
