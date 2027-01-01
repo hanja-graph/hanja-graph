@@ -61,6 +61,11 @@ export default class StudyView extends React.Component<
   // and mouse drags are stray contact and are ignored; on devices with no
   // stylus, finger/mouse input draws normally.
   private stylusSeen = false;
+  // timeStamp of the pointerdown that started the current stroke. iOS can
+  // deliver a previous stroke's pointerup (or a trailing pointermove) after
+  // the next stroke has begun, reusing the same pen pointerId; events
+  // stamped before this one belong to the previous stroke and are ignored.
+  private strokeStartStamp: number | null = null;
   private resizeObserver: ResizeObserver | null = null;
 
   constructor(props: StudyViewProps) {
@@ -201,6 +206,7 @@ export default class StudyView extends React.Component<
       // ignore
     }
     this.drawingPointerId = e.pointerId;
+    this.strokeStartStamp = e.timeStamp;
     const p = this.pointFromEvent(e);
     this.strokes.push([p]);
     // Drop a dot so a quick tap still leaves a mark.
@@ -216,23 +222,56 @@ export default class StudyView extends React.Component<
     if (this.drawingPointerId !== e.pointerId) {
       return;
     }
-    const stroke = this.strokes[this.strokes.length - 1];
-    const p = this.pointFromEvent(e);
-    const last = stroke[stroke.length - 1];
-    const ctx = this.canvasContext();
-    if (ctx) {
-      ctx.beginPath();
-      ctx.moveTo(last.x, last.y);
-      ctx.lineTo(p.x, p.y);
-      ctx.stroke();
+    // iOS can deliver trailing moves from a *previous* stroke after the
+    // next stroke has already started, with the same reused pen pointerId.
+    // Events older than this stroke's start belong to that earlier stroke.
+    if (this.strokeStartStamp !== null && e.timeStamp < this.strokeStartStamp) {
+      return;
     }
-    stroke.push(p);
+    const stroke = this.strokes[this.strokes.length - 1];
+    // getCoalescedEvents gives every intermediate sample iOS merged into
+    // this event, so fast strokes stay smooth instead of being approximated
+    // by a single jump. Older Safari lacks it; fall back to the event itself.
+    const samples =
+      typeof e.nativeEvent.getCoalescedEvents === "function"
+        ? e.nativeEvent.getCoalescedEvents()
+        : [];
+    const rect = e.currentTarget.getBoundingClientRect();
+    const ctx = this.canvasContext();
+    const append = (clientX: number, clientY: number) => {
+      const p = { x: clientX - rect.left, y: clientY - rect.top };
+      if (ctx) {
+        const last = stroke[stroke.length - 1];
+        ctx.beginPath();
+        ctx.moveTo(last.x, last.y);
+        ctx.lineTo(p.x, p.y);
+        ctx.stroke();
+      }
+      stroke.push(p);
+    };
+    // Coalesced samples are delivered in chronological order and all
+    // precede the dispatched event, which is the most recent sample.
+    if (samples.length > 0) {
+      for (const coalesced of samples) {
+        append(coalesced.clientX, coalesced.clientY);
+      }
+    } else {
+      append(e.clientX, e.clientY);
+    }
   };
 
   private onPointerEnd = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (this.drawingPointerId === e.pointerId) {
-      this.drawingPointerId = null;
+    if (this.drawingPointerId !== e.pointerId) {
+      return;
     }
+    // A stale up/cancel from a previous stroke (iOS can deliver it after
+    // the next stroke began, reusing the same pen pointerId) must not end
+    // the in-progress stroke.
+    if (this.strokeStartStamp !== null && e.timeStamp < this.strokeStartStamp) {
+      return;
+    }
+    this.drawingPointerId = null;
+    this.strokeStartStamp = null;
   };
 
   private clearScratchpad() {
