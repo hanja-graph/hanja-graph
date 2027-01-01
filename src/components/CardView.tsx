@@ -1,11 +1,9 @@
 import React from "react";
-import { Link } from "react-router-dom";
 import Popup from "reactjs-popup";
 import "reactjs-popup/dist/index.css";
 import {
   getWordInAnyLanguage,
   getSiblings,
-  getKoreanSiblingsForCharacter,
   getJapaneseSiblingsForCharacter,
   getChineseSiblingsForCharacter,
   getEnglishDefinitionForHanja,
@@ -58,27 +56,13 @@ class SiblingView extends React.Component<SiblingViewProps, SiblingViewState> {
   }
 }
 
-/**
- * Siblings of one character from the *other* language's dictionary, shown
- * beneath the same-language section. A Chinese card can carry a section for
- * each of the two other languages; Korean and Japanese cards carry one.
- */
-interface CrossSiblingsSection {
-  readonly language: "jp" | "kr";
-  readonly siblings: Array<Word>;
-}
-
 class SiblingsViewProps {
   constructor(
     readonly siblings: Array<Word>,
     readonly hanja: string | null,
-    readonly englishMeaning: string,
-    readonly crossSections: Array<CrossSiblingsSection>
+    readonly englishMeaning: string
   ) {}
 }
-
-const crossLanguageLabel = (language: "jp" | "kr"): string =>
-  language === "jp" ? "Japanese" : "Korean";
 
 /**
  * True for CJK ideographs — the codepoint blocks the sibling lookups accept.
@@ -113,29 +97,6 @@ class SiblingsView extends React.Component<SiblingsViewProps, any> {
           {this.props.hanja} / {this.props.englishMeaning}{" "}
         </div>
         <div>{rows}</div>
-        {this.props.crossSections.map((section, si) =>
-          section.siblings.length > 0 ? (
-            <div key={si}>
-              <p>
-                {crossLanguageLabel(section.language)} words sharing{" "}
-                {this.props.hanja}:
-              </p>
-              <ul>
-                {section.siblings.map((sibling, i) => (
-                  <li key={i}>
-                    <Link
-                      to={`/word/${section.language}/${sibling.hanjaHangul}`}
-                    >
-                      {sibling.hanja ?? ""} {sibling.hangul}
-                    </Link>
-                    {" — "}
-                    {sibling.english}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ) : null
-        )}
       </div>
     );
   }
@@ -202,7 +163,6 @@ export default class CardView extends React.Component<
             siblings: [],
             hanja: null,
             englishMeaning: "",
-            crossSections: [],
           })),
           englishVisible: false,
         });
@@ -234,16 +194,9 @@ export default class CardView extends React.Component<
             if (!isCJKCharacter(ch)) {
               continue;
             }
-            const [
-              siblings,
-              englishMeaning,
-              koreanSiblings,
-              japaneseSiblings,
-            ] = await Promise.all([
+            const [siblings, englishMeaning] = await Promise.all([
               getChineseSiblingsForCharacter(ch),
               getEnglishDefinitionForHanja(ch),
-              getKoreanSiblingsForCharacter(ch),
-              getJapaneseSiblingsForCharacter(ch),
             ]);
             if (!stillCurrent()) {
               return;
@@ -252,10 +205,6 @@ export default class CardView extends React.Component<
               siblings: siblings,
               hanja: ch,
               englishMeaning: englishMeaning ? englishMeaning : "",
-              crossSections: [
-                { language: "kr", siblings: koreanSiblings },
-                { language: "jp", siblings: japaneseSiblings },
-              ],
             });
           }
         } else if (word.isJapanese) {
@@ -269,12 +218,10 @@ export default class CardView extends React.Component<
           }
           const kanjiChars = Array.from(kanji);
           for (let i = 0; i < kanjiChars.length; i++) {
-            const [siblings, englishMeaning, koreanSiblings] =
-              await Promise.all([
-                getJapaneseSiblingsForCharacter(kanjiChars[i]),
-                getEnglishDefinitionForHanja(kanjiChars[i]),
-                getKoreanSiblingsForCharacter(kanjiChars[i]),
-              ]);
+            const [siblings, englishMeaning] = await Promise.all([
+              getJapaneseSiblingsForCharacter(kanjiChars[i]),
+              getEnglishDefinitionForHanja(kanjiChars[i]),
+            ]);
             if (!stillCurrent()) {
               return;
             }
@@ -282,7 +229,6 @@ export default class CardView extends React.Component<
               siblings: siblings,
               hanja: kanjiChars[i],
               englishMeaning: englishMeaning ? englishMeaning : "",
-              crossSections: [{ language: "kr", siblings: koreanSiblings }],
             });
           }
         } else {
@@ -295,12 +241,10 @@ export default class CardView extends React.Component<
             if (ch == null) {
               continue;
             }
-            const [siblings, englishMeaning, japaneseSiblings] =
-              await Promise.all([
-                getSiblings(ch, word.hangul),
-                getEnglishDefinitionForHanja(ch),
-                getJapaneseSiblingsForCharacter(ch),
-              ]);
+            const [siblings, englishMeaning] = await Promise.all([
+              getSiblings(ch, word.hangul),
+              getEnglishDefinitionForHanja(ch),
+            ]);
             if (!stillCurrent()) {
               return;
             }
@@ -308,7 +252,6 @@ export default class CardView extends React.Component<
               siblings: siblings,
               hanja: ch,
               englishMeaning: englishMeaning ? englishMeaning : "",
-              crossSections: [{ language: "jp", siblings: japaneseSiblings }],
             });
           }
         }
@@ -359,7 +302,6 @@ export default class CardView extends React.Component<
                     siblings={this.state.siblings[i].siblings}
                     hanja={this.state.siblings[i].hanja}
                     englishMeaning={this.state.siblings[i].englishMeaning}
-                    crossSections={this.state.siblings[i].crossSections}
                   />
                 </div>
               </Popup>
