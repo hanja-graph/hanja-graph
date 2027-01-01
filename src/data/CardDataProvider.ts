@@ -16,6 +16,7 @@ import hanjaReadingsSchema from "../assets//schemas/hanja_readings.sql?raw";
 import radicalsSchema from "../assets//schemas/radicals.sql?raw";
 import tagsSchema from "../assets//schemas/tags.sql?raw";
 import reviewsSchema from "../assets//schemas/reviews.sql?raw";
+import settingsSchema from "../assets//schemas/settings.sql?raw";
 
 import hanjaReadingsData from "../assets//sources/unihan/hanja_readings.sql?raw";
 
@@ -206,6 +207,25 @@ export const initializeAndSeedDictionary = async () => {
 
   console.log("Seeding tags.");
   await loadTable(tagsSchema, [tagsData], "SELECT * FROM tags LIMIT 1;");
+  // Migration: the app's initial default deck was renamed from "default" to
+  // "cards". Rename any surviving rows; OR IGNORE skips rows that would
+  // collide with an existing "cards" row for the same card (the UNIQUE
+  // constraint lets a card live in only one deck).
+  const deckRenameResult = await queryDictionary(
+    "UPDATE OR IGNORE tags SET name = 'cards' WHERE name = 'default';"
+  );
+  if (deckRenameResult.error !== undefined) {
+    throw new Error(
+      `deck rename migration failed: ${deckRenameResult.error}`
+    );
+  }
+
+  console.log("Seeding settings.");
+  // Key/value store for app-level preferences (currently just the default
+  // deck name). Nothing to seed: the table starts empty and
+  // getDefaultDeckName falls back to DEFAULT_DECK_NAME until the user
+  // picks a deck from the word-view deck menu.
+  await loadTable(settingsSchema, [], "SELECT * FROM settings LIMIT 1;");
 
   console.log("Seeding reviews.");
   // Migration: databases created before the FSRS-4.5 rewrite hold a legacy
@@ -1268,6 +1288,53 @@ export async function getDecks(): Promise<Array<Deck>> {
     decks = decks.concat(new Deck(elem[0]));
   }
   return decks;
+}
+
+/** The deck every fresh database starts with; also the fallback default. */
+export const DEFAULT_DECK_NAME = "cards";
+
+/**
+ * The deck the word-view deck button adds cards to. Persisted in the
+ * settings table; it is the last deck a card was added to via the deck
+ * menu, or DEFAULT_DECK_NAME until the user picks one.
+ */
+export async function getDefaultDeckName(): Promise<string> {
+  const res = await queryDictionary(
+    "SELECT value FROM settings WHERE key = 'default_deck';"
+  );
+  if (res.error !== undefined) {
+    throw new Error(res.error);
+  }
+  const row = res.values?.[0];
+  return typeof row?.[0] === "string" && row[0].length > 0
+    ? row[0]
+    : DEFAULT_DECK_NAME;
+}
+
+export async function setDefaultDeckName(name: string): Promise<void> {
+  const res = await queryDictionary(
+    `INSERT INTO settings(key, value) VALUES ('default_deck', '${name}')
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value;`
+  );
+  if (res.error !== undefined) {
+    throw new Error(res.error);
+  }
+}
+
+/** True when the card (hanja + hangul) already lives in at least one deck. */
+export async function isCardInAnyDeck(
+  hanja: string | null,
+  hangul: string
+): Promise<boolean> {
+  const query = `SELECT COUNT(*) FROM tags WHERE hanja = ${buildHanjaString(
+    hanja
+  )} AND hangul = '${hangul}';`;
+  const res = await queryDictionary(query);
+  if (res.error !== undefined) {
+    throw new Error(res.error);
+  }
+  const count = res.values?.[0]?.[0];
+  return typeof count === "number" && count > 0;
 }
 
 /**

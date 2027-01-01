@@ -16,6 +16,11 @@ import {
   getChineseSiblingsForCharacter,
   getCrossLanguageCognates,
   addCardToDeck,
+  getDecks,
+  getDefaultDeckName,
+  setDefaultDeckName,
+  isCardInAnyDeck,
+  DEFAULT_DECK_NAME,
   Word,
   WordLanguage,
 } from "../data/CardDataProvider";
@@ -193,8 +198,12 @@ export default function WordView(props: WordViewProps) {
   const [cognates, setCognates] = useState<Array<Word>>([]);
   const [characters, setCharacters] = useState<Array<CharacterDetail>>([]);
   const [loading, setLoading] = useState(true);
-  const [deckName, setDeckName] = useState("default");
-  const [addedToDeck, setAddedToDeck] = useState(false);
+  const [inAnyDeck, setInAnyDeck] = useState(false);
+  const [deckNames, setDeckNames] = useState<Array<string>>([]);
+  const [defaultDeck, setDefaultDeck] = useState(DEFAULT_DECK_NAME);
+  const [deckMenuOpen, setDeckMenuOpen] = useState(false);
+  const [newDeckOpen, setNewDeckOpen] = useState(false);
+  const [newDeckName, setNewDeckName] = useState("");
 
   useEffect(() => {
     let cancelled = false;
@@ -202,7 +211,10 @@ export default function WordView(props: WordViewProps) {
     setWord(undefined);
     setCognates([]);
     setCharacters([]);
-    setAddedToDeck(false);
+    setInAnyDeck(false);
+    setDeckMenuOpen(false);
+    setNewDeckOpen(false);
+    setNewDeckName("");
     const load = async () => {
       try {
         const found =
@@ -261,6 +273,22 @@ export default function WordView(props: WordViewProps) {
           }
           setCognates(cognateWords);
           setCharacters(details);
+        }
+        if (found) {
+          // Deck state for the heading controls: whether the card already
+          // lives in any deck, the full deck list, and the current default
+          // deck. All three are independent reads.
+          const [inDeck, deckList, defaultDeckName] = await Promise.all([
+            isCardInAnyDeck(found.hanja, found.hangul),
+            getDecks(),
+            getDefaultDeckName(),
+          ]);
+          if (cancelled) {
+            return;
+          }
+          setInAnyDeck(inDeck);
+          setDeckNames(deckList.map((deck) => deck.name));
+          setDefaultDeck(defaultDeckName);
         }
       } catch (err) {
         console.error("WordView: failed to load word", err);
@@ -330,6 +358,47 @@ export default function WordView(props: WordViewProps) {
     }
   }
 
+  // Adds the word to `name`, creating the deck as a side effect if the name
+  // is new (decks are just distinct names in the tags table).
+  const addWordToDeck = async (name: string) => {
+    await addCardToDeck(name, word.hanja, word.hangul);
+    setInAnyDeck(true);
+  };
+
+  // The stacked-card button: one tap files the word under the default deck.
+  const pressDeckButton = () => {
+    addWordToDeck(defaultDeck);
+  };
+
+  // Picking a deck from the menu files the word under it and makes it the
+  // new default deck.
+  const pickDeck = async (name: string) => {
+    setDeckMenuOpen(false);
+    await addWordToDeck(name);
+    await setDefaultDeckName(name);
+    setDefaultDeck(name);
+  };
+
+  const cancelNewDeck = () => {
+    setNewDeckOpen(false);
+    setNewDeckName("");
+  };
+
+  // The green "+" of the new-deck dialog: creates the deck, files the word
+  // under it, and makes it the new default.
+  const createNewDeck = async () => {
+    const name = newDeckName.trim();
+    if (name.length === 0) {
+      return;
+    }
+    setNewDeckOpen(false);
+    setNewDeckName("");
+    await addWordToDeck(name);
+    await setDefaultDeckName(name);
+    setDefaultDeck(name);
+    setDeckNames((prev) => (prev.includes(name) ? prev : [...prev, name]));
+  };
+
   return (
     <div>
       <div className="word-heading">
@@ -339,31 +408,103 @@ export default function WordView(props: WordViewProps) {
           {reading ?? ""}
         </h2>
         {/* Japanese and Chinese words duplicate their reading (kana /
-            pinyin) into `hangul`, so the same add-to-deck flow works for
-            all three languages; the card view resolves the language from
-            the word key. */}
-        <div className="add-to-deck">
-          <input
-            type="text"
-            value={deckName}
-            placeholder="deck name"
-            onChange={(e) => {
-              setDeckName(e.target.value);
-              setAddedToDeck(false);
-            }}
-          />
+            pinyin) into `hangul`, so the same deck flow works for all three
+            languages; the card view resolves the language from the word
+            key. The stacked-card button adds the word to the default deck
+            (solid green once the word is in any deck); the triple-dot
+            button opens the deck menu, where a deck can be picked (making
+            it the new default) or a new deck created. */}
+        <div className="deck-controls">
           <button
-            className="more-button"
-            disabled={deckName.length === 0}
-            onClick={() => {
-              addCardToDeck(deckName, word.hanja, word.hangul).then(() => {
-                setAddedToDeck(true);
-              });
-            }}
+            className="deck-stack-button"
+            type="button"
+            title={`Add to deck "${defaultDeck}"`}
+            onClick={pressDeckButton}
           >
-            add
+            <span
+              className={
+                "deck-stack-icon" + (inAnyDeck ? " deck-stack-icon-filled" : "")
+              }
+            />
           </button>
-          {addedToDeck && <span className="deck-added">added ✓</span>}
+          <button
+            className="deck-menu-button"
+            type="button"
+            title="Choose a deck"
+            onClick={() => setDeckMenuOpen((open) => !open)}
+          >
+            ⋮
+          </button>
+          {deckMenuOpen && (
+            <>
+              {/* Full-screen layer that closes the menu on an outside tap. */}
+              <div
+                className="deck-menu-scrim"
+                onClick={() => setDeckMenuOpen(false)}
+              />
+              <div className="deck-menu">
+                <button
+                  className="deck-menu-new"
+                  type="button"
+                  title="New deck"
+                  onClick={() => {
+                    setDeckMenuOpen(false);
+                    setNewDeckOpen(true);
+                  }}
+                >
+                  +
+                </button>
+                {deckNames.map((name) => (
+                  <button
+                    key={name}
+                    className="deck-menu-item"
+                    type="button"
+                    onClick={() => pickDeck(name)}
+                  >
+                    {name}
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
+          {newDeckOpen && (
+            <div className="new-deck-scrim" onClick={cancelNewDeck}>
+              <div
+                className="new-deck-dialog"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <input
+                  type="text"
+                  value={newDeckName}
+                  placeholder="new deck name"
+                  autoFocus
+                  onChange={(e) => setNewDeckName(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      createNewDeck();
+                    }
+                  }}
+                />
+                <div className="new-deck-buttons">
+                  <button
+                    className="new-deck-confirm"
+                    type="button"
+                    disabled={newDeckName.trim().length === 0}
+                    onClick={createNewDeck}
+                  >
+                    +
+                  </button>
+                  <button
+                    className="new-deck-cancel"
+                    type="button"
+                    onClick={cancelNewDeck}
+                  >
+                    x
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
         </div>
       </div>
       <table className="dict-table">

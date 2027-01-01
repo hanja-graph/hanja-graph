@@ -149,9 +149,9 @@ li { padding: 10px 0px 0px; }
   overflow-wrap: anywhere;
 }
 
-/* The word-page heading row: the dictionary heading plus a compact
-   control for adding the word to a study deck. The global button/input
-   fonts are huge, so both controls opt back down to body size. */
+/* The word-page heading row: the dictionary heading plus the deck
+   controls. The global button font is huge, so the controls opt back down
+   to body size. */
 .word-heading {
   display: flex;
   align-items: baseline;
@@ -161,19 +161,159 @@ li { padding: 10px 0px 0px; }
 .word-heading h2 {
   margin: 0;
 }
-.add-to-deck {
-  display: flex;
-  align-items: baseline;
-  gap: 6px;
+.deck-controls {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
   font-size: 0.8em;
 }
-.add-to-deck input {
-  font-size: 1em;
-  padding: 2px 6px;
-  width: 8em;
+
+/* Stacked-flashcards icon: two offset rounded rectangles. Outlined when
+   the word is in no deck, filled green once it is in any deck. */
+.deck-stack-button {
+  background: none;
+  border: none;
+  padding: 3px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
 }
-.deck-added {
+.deck-stack-icon {
+  position: relative;
+  display: inline-block;
+  width: 26px;
+  height: 20px;
+}
+.deck-stack-icon::before,
+.deck-stack-icon::after {
+  content: "";
+  position: absolute;
+  box-sizing: border-box;
+  width: 20px;
+  height: 15px;
+  border: 2px solid var(--success);
+  border-radius: 3px;
+  background: transparent;
+}
+.deck-stack-icon::before {
+  top: 0;
+  right: 0;
+}
+.deck-stack-icon::after {
+  bottom: 0;
+  left: 0;
+}
+.deck-stack-icon-filled::before,
+.deck-stack-icon-filled::after {
+  background: var(--success);
+}
+
+/* Triple-dot button beside the deck icon; opens the deck menu. */
+.deck-menu-button {
+  background: none;
+  border: none;
+  cursor: pointer;
+  color: inherit;
+  font-size: 1.3em;
+  line-height: 1;
+  padding: 3px 6px;
+}
+
+/* Full-screen transparent layer that closes the deck menu on an outside
+   tap; the menu itself anchors under the controls. */
+.deck-menu-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+}
+.deck-menu {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  z-index: 11;
+  min-width: 10em;
+  max-height: 50vh;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  background: var(--page-bg);
+  border: 1px solid var(--popup-border);
+  border-radius: 6px;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.2);
+  padding: 4px;
+  text-align: left;
+}
+.deck-menu button {
+  background: none;
+  border: none;
+  cursor: pointer;
+  color: inherit;
+  font-size: 1em;
+  text-align: left;
+  padding: 7px 10px;
+  border-radius: 4px;
+}
+.deck-menu button:hover {
+  background: var(--chip-bg-hover);
+}
+.deck-menu .deck-menu-new {
   color: var(--success);
+  font-weight: bold;
+  border-bottom: 1px solid var(--border);
+  border-radius: 4px 4px 0 0;
+  margin-bottom: 2px;
+}
+
+/* New-deck dialog: text box plus a green confirm "+" and a red cancel
+   "x". The scrim dims the page; tapping it (or the red x) cancels. */
+.new-deck-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  background: rgba(0, 0, 0, 0.35);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.new-deck-dialog {
+  background: var(--page-bg);
+  border: 1px solid var(--popup-border);
+  border-radius: 8px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 16em;
+}
+.new-deck-dialog input {
+  font-size: 1em;
+  padding: 6px 8px;
+}
+.new-deck-buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+}
+.new-deck-buttons button {
+  border: none;
+  border-radius: 6px;
+  color: #ffffff;
+  cursor: pointer;
+  font-size: 1.2em;
+  line-height: 1;
+  width: 2.2em;
+  height: 2.2em;
+}
+.new-deck-confirm {
+  background: var(--success);
+}
+.new-deck-confirm:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.new-deck-cancel {
+  background: var(--error);
 }
 
 /* The 標準 row's source-code badge: a compact clickable chip showing the

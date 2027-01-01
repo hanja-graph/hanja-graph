@@ -115,6 +115,7 @@ export default class DbBrowser extends Component<ReplProps, ReplState> {
       await queryDictionary("DROP TABLE IF EXISTS radicals;");
       await queryDictionary("DROP TABLE IF EXISTS tags;");
       await queryDictionary("DROP TABLE IF EXISTS reviews;");
+      await queryDictionary("DROP TABLE IF EXISTS settings;");
       await initializeAndSeedDictionary();
       this.setResults(undefined);
       this.setError(undefined);
