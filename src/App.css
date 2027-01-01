@@ -232,10 +232,13 @@ li { padding: 10px 0px 0px; }
   border-bottom: none;
 }
 .deck-name {
-  /* The name owns the row's leading space; long names wrap inside
-     this column instead of shoving the chips off-screen. */
-  flex: 1 1 auto;
-  min-width: 8em;
+  /* The name takes only the width its text needs. Growing it (or
+     giving it a wide min-width) would stretch it across the line and
+     force the chips onto a second row while leaving dead space after
+     the name; the edit glyph's auto margin supplies the row's
+     trailing separation instead. Long names still wrap here rather
+     than shoving the chips off-screen. */
+  flex: 0 1 auto;
   overflow-wrap: anywhere;
   font-weight: bold;
 }
