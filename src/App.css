@@ -257,12 +257,120 @@ body .popup-arrow {
   padding: 0;
 }
 
-buttons { 
-  width: 100%;
-  table-layout: fixed;
-  border-collapse: collapse;
-  background-color: red; 
+/* ---- Study page ----
+   The study view is a focused, full-screen surface: it is positioned over
+   the whole viewport (including the app header) so nothing can scroll and
+   the rating buttons stay in the same place for muscle memory. The page
+   behind it is locked too, in case the browser tries to rubber-band. */
+body:has(.study-root) {
+  overflow: hidden;
 }
-.buttons button { 
+.study-root {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--page-bg);
+  overflow: hidden;
+}
+
+/* The card sits in the remaining space above the rating buttons. Its
+   content is small, so it is clipped rather than scrolled. */
+.study-card-area {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  padding: 8px;
+}
+
+/* Scratch pad: covers the card area while the pen mode is open. */
+.study-canvas {
+  position: absolute;
+  inset: 0;
   width: 100%;
+  height: 100%;
+  /* Drawing must never scroll or zoom the page. */
+  touch-action: none;
+}
+
+/* Small floating controls pinned to the card area corners. */
+.study-eraser,
+.study-word-link,
+.study-pen {
+  position: absolute;
+  z-index: 1;
+  width: 2.6em;
+  height: 2.6em;
+  font-size: 1.2em;
+  line-height: 1;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--chip-bg);
+  color: var(--chip-text);
+  text-decoration: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.study-eraser {
+  top: 8px;
+  right: 8px;
+}
+.study-word-link {
+  right: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+}
+.study-pen {
+  right: 8px;
+  bottom: 8px;
+}
+
+/* Rating buttons fill the bottom half of the screen. The extra bottom
+   padding keeps them clear of the home-indicator / swipe-gesture zone. */
+.study-ratings {
+  flex: 0 0 50%;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  padding: 6px 6px calc(6px + env(safe-area-inset-bottom, 0px));
+  box-sizing: border-box;
+}
+.study-ratings button {
+  font-size: 1.3em;
+  font-weight: bold;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  cursor: pointer;
+}
+/* Solid colors so each rating reads at a glance; text color is chosen for
+   contrast against each button's fill. */
+.study-ratings .again {
+  background: #c0392b;
+  color: #ffffff;
+  border-color: #c0392b;
+}
+.study-ratings .hard {
+  background: #f1c40f;
+  color: #1a1a1a;
+  border-color: #f1c40f;
+}
+.study-ratings .good {
+  background: #ffffff;
+  color: #1a1a1a;
+  border-color: #cccccc;
+}
+.study-ratings .easy {
+  background: #2f6fce;
+  color: #ffffff;
+  border-color: #2f6fce;
+}
+
+/* With the scratch pad open the card keeps all the space above and the
+   ratings collapse into a single horizontal row at the bottom. */
+.study-ratings.scratchpad {
+  flex: 0 0 auto;
+  grid-template-columns: repeat(4, 1fr);
 }
