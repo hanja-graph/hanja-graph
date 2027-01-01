@@ -23,9 +23,9 @@
     display: none;
   }
 
-  /* The search table's 漢字/読 columns drop from five characters to four
+  /* The word table's 漢字/読 columns drop from five characters to four
      so the English column keeps the lion's share of a phone screen. */
-  .search-table td:nth-child(-n + 2) {
+  .word-table td:nth-child(-n + 2) {
     width: 4em;
   }
 }

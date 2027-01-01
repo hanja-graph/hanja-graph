@@ -2,66 +2,60 @@ import { useState, useEffect } from "react";
 import {
   getCardsForDeck,
   DeckReviewManifest,
-  CardReviewStateEntry,
   removeCardFromDeck,
 } from "../data/CardDataProvider";
-import { Link, useParams } from "react-router-dom";
+import { useParams } from "react-router-dom";
+import WordTable from "./WordTable";
 
 const EMPTY_REVIEW_STATE = { reviewState: [] };
+
+/**
+ * The deck browser's remove control: a red trash can. Removing the card
+ * reloads the page so the deck list, the study queue and the database's
+ * cached state all resynchronize from a clean slate.
+ */
+function RemoveCardButton(props: {
+  deckName: string | undefined;
+  hanja: string | null;
+  hangul: string;
+}) {
+  return (
+    <button
+      className="remove-card-button"
+      title="Remove from deck"
+      onClick={() => {
+        if (props.deckName !== undefined) {
+          removeCardFromDeck(props.deckName, props.hanja, props.hangul).then(
+            (_) => {
+              window.location.reload();
+            }
+          );
+        }
+      }}
+      disabled={props.deckName === undefined}
+    >
+      <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+        <path d="M6 19a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z" />
+      </svg>
+    </button>
+  );
+}
 
 function DeckTable(props: {
   reviewManifest: DeckReviewManifest;
   deckName: string | undefined;
 }) {
   return (
-    <table>
-      <thead>
-        <tr>
-          {["hanja", "hangul", "english", "card", "-"].map(
-            (columnName: any, i: any) => (
-              <td key={i}>{columnName}</td>
-            )
-          )}
-        </tr>
-      </thead>
-
-      <tbody>
-        {props.reviewManifest.reviewState.map(
-          (entry: CardReviewStateEntry, i: any) => (
-            <tr key={i}>
-              {[
-                entry.word.hanja,
-                entry.word.hangul,
-                entry.word.english,
-                <Link
-                  to={`/card/${entry.word.lang}/${entry.word.hanjaHangul}`}
-                >{" "}
-                  card{" "}
-                </Link>,
-                <button
-                  onClick={() => {
-                    if (props.deckName !== undefined) {
-                      removeCardFromDeck(
-                        props.deckName,
-                        entry.word.hanja,
-                        entry.word.hangul
-                      ).then((_) => {
-                        window.location.reload();
-                      });
-                    }
-                  }}
-                  disabled={props.deckName === undefined}
-                >
-                  -
-                </button>,
-              ].map((col: any, i: any) => (
-                <td key={i}>{col}</td>
-              ))}
-            </tr>
-          )
-        )}
-      </tbody>
-    </table>
+    <WordTable
+      words={props.reviewManifest.reviewState.map((entry) => entry.word)}
+      renderExtra={(word) => (
+        <RemoveCardButton
+          deckName={props.deckName}
+          hanja={word.hanja}
+          hangul={word.hangul}
+        />
+      )}
+    />
   );
 }
 

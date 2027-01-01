@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 import { fuzzySearch, Word } from "../data/CardDataProvider";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { useNavigate, useParams } from "react-router-dom";
+import WordTable from "./WordTable";
 
 function SearchResults(props: { words: Array<Word>; hasSearched: boolean }) {
   // Before any search has run there is nothing to head, so the table (and
@@ -12,69 +13,7 @@ function SearchResults(props: { words: Array<Word>; hasSearched: boolean }) {
   }
   return (
     <div>
-      <table className="search-table">
-        <thead>
-          <tr>
-            {["漢字", "読", "English"].map((columnName: any, i: any) => (
-              <td key={i}>{columnName}</td>
-            ))}
-          </tr>
-        </thead>
-
-        <tbody>
-          {props.words.length === 0 && (
-            <tr>
-              <td colSpan={3}>No results found.</td>
-            </tr>
-          )}
-          {props.words.map((word: Word, i: any) => (
-            <tr key={i}>
-              {(() => {
-                const hanjaChars = /[\u4E00-\u9FFF]/;
-                const hasHanjaInHangul = hanjaChars.test(word.hangul);
-                // Japanese and Chinese words always carry their headword
-                // in `hanja`; Korean words may not have one at all.
-                const displayHanja =
-                  word.isJapanese || word.isChinese
-                    ? word.hanja
-                    : word.hanja ?? (hasHanjaInHangul ? word.hangul : null);
-                // The reading column merges the former hangul and kana columns:
-                // Japanese words show their kana reading, Chinese words show
-                // their pinyin, Korean words show their hangul (blank when it
-                // is really hanja, which the 漢字 column already displays).
-                const displayReading =
-                  word.isJapanese || word.isChinese
-                    ? word.reading ?? ""
-                    : word.hanja
-                      ? word.hangul
-                      : hasHanjaInHangul
-                        ? ""
-                        : word.hangul;
-                // Every data column links to the dictionary-style word page,
-                // which shows everything the database knows about the word.
-                // The lookup key is the word's hanjaHangul (hanja + reading,
-                // or the reading alone for native-only words).
-                const wordPath = `/word/${word.lang}/${word.hanjaHangul}`;
-                const linkCell = (value: string | null) =>
-                  value ? (
-                    <Link to={wordPath} className="word-link">
-                      {value}
-                    </Link>
-                  ) : (
-                    value ?? ""
-                  );
-                return [
-                  linkCell(displayHanja),
-                  linkCell(displayReading),
-                  linkCell(word.english),
-                ];
-              })().map((col: any, i: any) => (
-                <td key={i}>{col}</td>
-              ))}
-            </tr>
-          ))}
-        </tbody>
-      </table>
+      <WordTable words={props.words} emptyMessage="No results found." />
     </div>
   );
 }

@@ -166,17 +166,18 @@ li { padding: 10px 0px 0px; }
   padding: 2px 10px;
 }
 
-/* Search results stretch to the full window width like the word-page
-   tables. Fixed layout lets us cap the 漢字/読 columns instead of letting
-   extreme readings (long katakana terms, full Korean phrases) stretch the
-   table past the window; longer content wraps inside the cap.
-   The cap is about five characters wide at every screen size; very narrow
-   screens (see mobile.css) shrink it a little further. */
-.search-table {
+/* The word table shared by the search results and the deck browser.
+   It stretches to the full window width like the word-page tables.
+   Fixed layout lets us cap the 漢字/読 columns instead of letting
+   extreme readings (long katakana terms, full Korean phrases) stretch
+   the table past the window; longer content wraps inside the cap.
+   The cap is about five characters wide at every screen size; very
+   narrow screens (see mobile.css) shrink it a little further. */
+.word-table {
   width: 100%;
   table-layout: fixed;
 }
-.search-table td:nth-child(-n + 2) {
+.word-table td:nth-child(-n + 2) {
   width: 5em;
   overflow-wrap: anywhere;
 }
@@ -192,11 +193,43 @@ li { padding: 10px 0px 0px; }
    has no wrap opportunity, so without this the box overflows the cell
    on narrow screens. `anywhere` also shrinks min-content, letting the
    box break mid-token and stay inside the column. */
-.search-table td:nth-child(3) a.word-link {
+.word-table td:nth-child(3) a.word-link {
   display: inline-block;
   max-height: 6em;
   overflow: hidden;
   overflow-wrap: anywhere;
+}
+
+/* The deck browser's trailing column holds the remove control. A fixed
+   narrow width keeps the English column the lion's share of the row;
+   without it, fixed layout would split the leftover width between the
+   English and trash columns. */
+.word-table .word-extra-cell {
+  width: 3em;
+  text-align: center;
+}
+
+/* The deck browser's remove control: a red trash can. The global button
+   font size is huge, so the icon opts back down to a body-friendly size
+   and the glyph scales with it. */
+.remove-card-button {
+  background: none;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+  color: var(--error);
+  font-size: 1em;
+  line-height: 1;
+  vertical-align: middle;
+}
+.remove-card-button:disabled {
+  color: var(--text-muted);
+  cursor: default;
+}
+.remove-card-button svg {
+  display: block;
+  width: 1.3em;
+  height: 1.3em;
 }
 
 /* The word-page heading row: the dictionary heading plus the deck
