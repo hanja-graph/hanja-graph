@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { fuzzySearch, Word } from "../data/CardDataProvider";
 import { Link, useNavigate, useParams } from "react-router-dom";
 
@@ -88,6 +88,22 @@ export default function SearchView() {
   const [hasSearched, setHasSearched] = useState(false);
   const { searchQuery } = useParams();
   const navigate = useNavigate();
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    // Focus the search box whenever no search is active, so the user can
+    // start typing right away instead of having to tap/click first. When a
+    // search IS active we deliberately leave the box unfocused: the results
+    // are what the user wants to look at, and on mobile an auto-focused
+    // input pops the keyboard and blocks scrolling. If the box still holds
+    // focus from just before the search (e.g. the user submitted a query),
+    // release it so the keyboard closes; tapping the box re-focuses it
+    // explicitly whenever the user wants to refine the search.
+    if (searchQuery === undefined || searchQuery.length === 0) {
+      searchInputRef.current?.focus();
+    } else if (document.activeElement === searchInputRef.current) {
+      searchInputRef.current?.blur();
+    }
+  }, [searchQuery]);
   useEffect(() => {
     if (searchQuery !== undefined && searchQuery.length > 0) {
       setSearchQueryInput(searchQuery);
@@ -122,6 +138,7 @@ export default function SearchView() {
         }}
       >
         <input
+          ref={searchInputRef}
           type="text"
           value={searchQueryInput}
           onChange={(e) => {
