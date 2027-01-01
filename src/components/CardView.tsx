@@ -22,10 +22,7 @@ class CardViewProps {
     // Study page only: which review mode the card belongs to. Each mode
     // gets its own layout (see StudyMode); the word page omits it and
     // keeps the original card.
-    readonly mode?: StudyMode,
-    // Forward mode only: the single "?" button opens the full-card overlay
-    // (the word view) instead of toggling the gloss in place.
-    readonly onShowWord?: () => void
+    readonly mode?: StudyMode
   ) {}
 }
 
@@ -181,6 +178,9 @@ class CardViewState {
   // be open at a time. The popups are controlled so their "✕" button can
   // close them programmatically.
   popupOpenIndex: number | null = null;
+  // Forward mode only: whether the word's reading (e.g. "한자/漢字") is
+  // shown in place of the "?" toggle button.
+  readingVisible: boolean = false;
 }
 
 export default class CardView extends React.Component<
@@ -242,6 +242,7 @@ export default class CardView extends React.Component<
           })),
           englishVisible: false,
           popupOpenIndex: null,
+          readingVisible: false,
         });
         const fillCharacter = async (
           index: number,
@@ -346,18 +347,44 @@ export default class CardView extends React.Component<
       englishVisible: !this.state.englishVisible,
     });
   }
+  toggleReading() {
+    this.setState({
+      ...this.state,
+      readingVisible: !this.state.readingVisible,
+    });
+  }
+
   render() {
-    // Forward mode (Aa->글): the gloss is always visible and the
-    // per-character buttons collapse into a single "?" that opens the
-    // full-card overlay (the word view) instead of revealing in place.
+    // Forward mode (Aa->글): the gloss is always visible. A single button
+    // toggles the word's reading in place: it shows "?" while hidden and
+    // the Hangul/Hanja pair (e.g. "한자/漢字") while revealed; tapping it
+    // again hides the reading. The 📖 corner button in StudyView remains
+    // the only route to the full word view.
     if (this.props.mode === "forward") {
+      const word = this.state.word;
+      const reading =
+        word != null && word.hanja != null && word.hanja !== ""
+          ? `${word.hangul}/${word.hanja}`
+          : word?.hangul ?? "";
+      const label =
+        this.state.readingVisible && reading !== "" ? reading : "?";
       return (
         <div>
           <div className="study-answer revealed">
-            {this.state.word?.english ?? ""}
+            {word?.english ?? ""}
           </div>
           <div>
-            <button onClick={this.props.onShowWord}>?</button>
+            <button
+              className="study-reading-toggle"
+              title={
+                this.state.readingVisible
+                  ? "Hide the reading"
+                  : "Show the reading"
+              }
+              onClick={this.toggleReading.bind(this)}
+            >
+              {label}
+            </button>
           </div>
         </div>
       );

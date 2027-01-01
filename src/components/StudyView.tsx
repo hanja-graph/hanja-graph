@@ -592,7 +592,6 @@ export default class StudyView extends React.Component<
             hanjaHangul={entry.word.hanjaHangul}
             studyLayout
             mode={this.props.mode}
-            onShowWord={this.showWordView.bind(this)}
           ></CardView>
         </div>
         <div
