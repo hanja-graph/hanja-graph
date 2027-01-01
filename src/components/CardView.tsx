@@ -15,10 +15,10 @@ import {
 class CardViewProps {
   constructor(
     readonly hanjaHangul: string,
-    // Study page only: the revealed English gloss is shown in a fixed-size
-    // overlay panel (see .study-english-panel) instead of growing this
-    // button, so revealing a card never reshuffles the page around it.
-    readonly overlayGloss?: boolean
+    // Study page only: instead of the grow-to-fit reveal button, the gloss
+    // gets its own fixed-size answer region (see .study-answer) that always
+    // occupies the same space, so revealing a card never moves the page.
+    readonly studyLayout?: boolean
   ) {}
 }
 
@@ -370,18 +370,28 @@ export default class CardView extends React.Component<
         }
       }
     }
+    const gloss =
+      this.state.englishVisible && this.state.word
+        ? this.state.word.english
+        : null;
     return (
       <div>
-        <button onClick={this.toggleEnglish.bind(this)}>
-          {this.state.englishVisible &&
-          !this.props.overlayGloss &&
-          this.state.word
-            ? this.state.word.english
-            : "?"}
-        </button>
-        {this.state.englishVisible && this.props.overlayGloss && this.state.word ? (
-          <div className="study-english-panel">{this.state.word.english}</div>
-        ) : null}
+        {this.props.studyLayout ? (
+          /* The answer region always occupies its fixed size, so toggling
+             the reveal never moves anything on the page. It is a plain
+             region rather than a button: a centered "?" while hidden, the
+             gloss when revealed, and a tap anywhere in it toggles. */
+          <div
+            className={gloss == null ? "study-answer" : "study-answer revealed"}
+            onClick={this.toggleEnglish.bind(this)}
+          >
+            {gloss ?? "?"}
+          </div>
+        ) : (
+          <button onClick={this.toggleEnglish.bind(this)}>
+            {gloss ?? "?"}
+          </button>
+        )}
         <div>
           {rows}
           {extra}
