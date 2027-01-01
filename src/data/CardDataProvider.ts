@@ -1984,15 +1984,25 @@ export async function setEnabledLanguages(
 /**
  * The language ordering used to rank search results: words from
  * higher-priority languages come first, and within a language the existing
- * relevance rules decide. Defaults to Korean, Japanese, Chinese. Persisted
- * in the settings table as a JSON array under `language_priority`.
+ * relevance rules decide. Defaults to Korean, Japanese, Chinese,
+ * Vietnamese. Persisted in the settings table as a JSON array under
+ * `language_priority`.
  */
 export async function getLanguagePriority(): Promise<Array<WordLanguage>> {
-  return readLanguageSetting(
+  const stored = await readLanguageSetting(
     "language_priority",
     DEFAULT_LANGUAGE_PRIORITY,
     false
   );
+  // Databases written before a language was added may not list it. Append
+  // any missing supported languages so they stay rankable in Settings
+  // instead of silently vanishing from the priority list.
+  for (const lang of SUPPORTED_LANGUAGES) {
+    if (!stored.includes(lang)) {
+      stored.push(lang);
+    }
+  }
+  return stored;
 }
 
 export async function setLanguagePriority(
