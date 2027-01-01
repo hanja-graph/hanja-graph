@@ -5,7 +5,10 @@ import {
   importDatabase,
   QueryResponse,
 } from "../db/CardDatabase.js";
-import { initializeAndSeedDictionary } from "../data/CardDataProvider";
+import {
+  initializeAndSeedDictionary,
+  invalidateSeedQueryCache,
+} from "../data/CardDataProvider";
 import { Component } from "react";
 
 class ReplProps {}
@@ -95,6 +98,9 @@ export default class DbBrowser extends Component<ReplProps, ReplState> {
       if (reader.result) {
         const result = await importDatabase(reader.result as ArrayBuffer);
         console.log(`Import result: ${result}`);
+        // The imported database replaces every table the seed-query cache
+        // reads, so any cached result is now stale.
+        invalidateSeedQueryCache();
       }
     };
     reader.readAsArrayBuffer(file);
@@ -116,6 +122,9 @@ export default class DbBrowser extends Component<ReplProps, ReplState> {
       await queryDictionary("DROP TABLE IF EXISTS tags;");
       await queryDictionary("DROP TABLE IF EXISTS reviews;");
       await queryDictionary("DROP TABLE IF EXISTS settings;");
+      // Every table the seed-query cache reads has been dropped; drop the
+      // cached results too so the reseed is read fresh.
+      invalidateSeedQueryCache();
       await initializeAndSeedDictionary();
       this.setResults(undefined);
       this.setError(undefined);

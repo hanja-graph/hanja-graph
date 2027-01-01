@@ -539,3 +539,45 @@ body:has(.study-root) {
   grid-auto-rows: auto;
   padding-bottom: 6px;
 }
+
+/* ---- Word-info overlay ----
+   The word view pops above the card instead of navigating to its own
+   page, so the review queue and scratch pad survive it. It covers the
+   whole viewport and sits above every other layer on the study page
+   (the deck menus use z-index up to 20). */
+.study-word-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  background: var(--page-bg);
+}
+.study-word-overlay-bar {
+  flex: 0 0 auto;
+  display: flex;
+  justify-content: flex-end;
+  padding: 8px;
+}
+.study-word-overlay-close {
+  width: 1.7em;
+  height: 1.7em;
+  font-size: 0.95em;
+  line-height: 1;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--chip-bg);
+  color: var(--chip-text);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.study-word-overlay-content {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: 0 12px
+    calc(12px + env(safe-area-inset-bottom, 0px));
+  box-sizing: border-box;
+}

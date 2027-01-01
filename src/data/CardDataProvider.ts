@@ -49,6 +49,43 @@ import {
 } from "./chineseWordListSource.js";
 import { KANJI_VARIANT_PAIRS } from "./kanjiVariantMap.js";
 
+/**
+ * In-memory cache for queries against the relatively immutable seed data
+ * (word_list, japanese_word_list, chinese_word_list, hanja_readings). Keyed by
+ * the exact SQL text. Only successful responses are cached; errors are never
+ * stored, so a failed lookup is simply retried.
+ *
+ * User-mutable tables (custom/extra words, tags, reviews, settings) must NOT
+ * go through this cache. Any write that could change a seed-derived lookup —
+ * addWord, importUserDataDump, a database reset or import — calls
+ * invalidateSeedQueryCache() so the next query re-reads from SQLite.
+ */
+const seedQueryCache = new Map<string, QueryResponse>();
+
+/**
+ * Runs a dictionary query, returning a cached result when one exists.
+ * Intended for seed-data lookups that do not change within a session.
+ */
+async function cachedSeedQuery(query: string): Promise<QueryResponse> {
+  const cached = seedQueryCache.get(query);
+  if (cached !== undefined) {
+    return cached;
+  }
+  const result = await queryDictionary(query);
+  if (result.error === undefined) {
+    seedQueryCache.set(query, result);
+  }
+  return result;
+}
+
+/**
+ * Clears the seed-query cache. Call after any operation that mutates
+ * seed-derived data so subsequent lookups re-read from the database.
+ */
+export function invalidateSeedQueryCache(): void {
+  seedQueryCache.clear();
+}
+
 export const loadTable = async (
   schema: any,
   dataSources: Array<any>,
@@ -703,7 +740,7 @@ export async function getWord(hanjahangul: string): Promise<Word | undefined> {
     FROM word_list
     WHERE hanja || hangul = '${hanjahangul}' OR hanja IS NULL AND hangul = '${hanjahangul}'
     ORDER BY ${WORD_LIST_SOURCE_RANK_SQL};`;
-  const queryResult = await queryDictionary(query);
+  const queryResult = await cachedSeedQuery(query);
   const results = unpackWordsFromQuery(queryResult);
   return results[0];
 }
@@ -721,7 +758,7 @@ export async function getJapaneseWord(
     FROM japanese_word_list
     WHERE hanja || reading = '${hanjaHangul}' OR hanja IS NULL AND reading = '${hanjaHangul}'
     ORDER BY ${JAPANESE_WORD_LIST_SOURCE_RANK_SQL};`;
-  const queryResult = await queryDictionary(query);
+  const queryResult = await cachedSeedQuery(query);
   const results = unpackJapaneseWordsFromQuery(queryResult);
   return results[0];
 }
@@ -741,7 +778,7 @@ export async function getChineseWord(
     FROM chinese_word_list
     WHERE hanja || reading = '${hanjaHangul}' OR hanja IS NULL AND reading = '${hanjaHangul}'
     ORDER BY ${CHINESE_WORD_LIST_SOURCE_RANK_SQL};`;
-  const queryResult = await queryDictionary(query);
+  const queryResult = await cachedSeedQuery(query);
   const results = unpackChineseWordsFromQuery(queryResult);
   return results[0];
 }
@@ -788,7 +825,7 @@ export async function getHanjaReadingInfo(
   const codepoint =
     "U+" + hanja.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0");
   const query = `SELECT korean_hangul, japanese_on, japanese_kun, chinese_mandarin, definition FROM hanja_readings WHERE codepoint = '${codepoint}'`;
-  const result = await queryDictionary(query);
+  const result = await cachedSeedQuery(query);
   if (result.values.length === 0) {
     return undefined;
   }
@@ -809,7 +846,7 @@ export async function getEnglishDefinitionForHanja(
   assertCharacter(hanja);
   const codepoint = 'U+' + hanja.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0');
   const query = `SELECT korean_hangul, definition FROM hanja_readings WHERE codepoint = '${codepoint}'`;
-  const result = await queryDictionary(query);
+  const result = await cachedSeedQuery(query);
   if (result.values.length === 0) {
     return undefined;
   }
@@ -840,7 +877,7 @@ export async function getSiblings(
     FROM word_list
   WHERE hanja LIKE '%${hanja}%' AND hangul != '${hangulWord}'
   ORDER BY ${WORD_LIST_SOURCE_RANK_SQL}, length(hangul) LIMIT 10;`;
-  const hanjaQueryResult = await queryDictionary(hanjaQuery);
+  const hanjaQueryResult = await cachedSeedQuery(hanjaQuery);
   const siblings: Array<Word> = [];
   const siblingResults = hanjaQueryResult.values;
   for (const rec of siblingResults) {
@@ -870,7 +907,7 @@ export async function getJapaneseSiblings(
     FROM japanese_word_list
   WHERE hanja LIKE '%${hanja}%' AND reading != '${reading}'
   ORDER BY ${JAPANESE_WORD_LIST_SOURCE_RANK_SQL}, priority DESC, length(reading) LIMIT 30;`;
-  const queryResult = await queryDictionary(query);
+  const queryResult = await cachedSeedQuery(query);
   return unpackJapaneseWordsFromQuery(queryResult);
 }
 
@@ -907,7 +944,7 @@ export async function getJapaneseSiblingsForCharacter(
     FROM japanese_word_list
    WHERE ${getKanjiVariantLikeClauses(hanja)}
    ORDER BY ${JAPANESE_WORD_LIST_SOURCE_RANK_SQL}, priority DESC, length(reading) LIMIT 30;`;
-  const queryResult = await queryDictionary(query);
+  const queryResult = await cachedSeedQuery(query);
   return unpackJapaneseWordsFromQuery(queryResult);
 }
 
@@ -928,7 +965,7 @@ export async function getKoreanSiblingsForCharacter(
     FROM word_list
    WHERE ${getKanjiVariantLikeClauses(hanja)}
    ORDER BY ${WORD_LIST_SOURCE_RANK_SQL}, length(hangul) LIMIT 10;`;
-  const queryResult = await queryDictionary(query);
+  const queryResult = await cachedSeedQuery(query);
   const siblings: Array<Word> = [];
   for (const rec of queryResult.values) {
     const word = await getWord(`${rec[0]}${rec[1]}`);
@@ -959,7 +996,7 @@ export async function getChineseSiblings(
     FROM chinese_word_list
   WHERE hanja LIKE '%${hanja}%' AND reading != '${reading}'
   ORDER BY ${CHINESE_WORD_LIST_SOURCE_RANK_SQL}, length(reading) LIMIT 30;`;
-  const queryResult = await queryDictionary(query);
+  const queryResult = await cachedSeedQuery(query);
   return unpackChineseWordsFromQuery(queryResult);
 }
 
@@ -980,7 +1017,7 @@ export async function getChineseSiblingsForCharacter(
     FROM chinese_word_list
    WHERE ${getKanjiVariantLikeClauses(hanja)}
    ORDER BY ${CHINESE_WORD_LIST_SOURCE_RANK_SQL}, length(reading) LIMIT 30;`;
-  const queryResult = await queryDictionary(query);
+  const queryResult = await cachedSeedQuery(query);
   return unpackChineseWordsFromQuery(queryResult);
 }
 
@@ -1002,7 +1039,7 @@ async function findCognateIn(
       FROM word_list
      WHERE hanja = '${hanja}'
      ORDER BY ${WORD_LIST_SOURCE_RANK_SQL}, length(hangul) LIMIT 1;`;
-    const queryResult = await queryDictionary(query);
+    const queryResult = await cachedSeedQuery(query);
     return unpackWordsFromQuery(queryResult)[0];
   }
   if (lang === "jp") {
@@ -1011,7 +1048,7 @@ async function findCognateIn(
       FROM japanese_word_list
      WHERE hanja = '${hanja}'
      ORDER BY ${JAPANESE_WORD_LIST_SOURCE_RANK_SQL}, priority DESC, length(reading) LIMIT 1;`;
-    const queryResult = await queryDictionary(query);
+    const queryResult = await cachedSeedQuery(query);
     return unpackJapaneseWordsFromQuery(queryResult)[0];
   }
   const query = `
@@ -1019,7 +1056,7 @@ async function findCognateIn(
     FROM chinese_word_list
    WHERE hanja = '${hanja}'
    ORDER BY ${CHINESE_WORD_LIST_SOURCE_RANK_SQL}, length(reading) LIMIT 1;`;
-  const queryResult = await queryDictionary(query);
+  const queryResult = await cachedSeedQuery(query);
   return unpackChineseWordsFromQuery(queryResult)[0];
 }
 
@@ -1321,6 +1358,32 @@ export async function setDefaultDeckName(name: string): Promise<void> {
   }
 }
 
+/**
+ * Whether the study page opens with the scratch pad (stylus drawing
+ * surface) visible. Persisted in the settings table so the drawing mode
+ * survives review sessions and page loads. Defaults to false.
+ */
+export async function getScratchpadOpen(): Promise<boolean> {
+  const res = await queryDictionary(
+    "SELECT value FROM settings WHERE key = 'scratchpad_open';"
+  );
+  if (res.error !== undefined) {
+    throw new Error(res.error);
+  }
+  const row = res.values?.[0];
+  return typeof row?.[0] === "string" ? row[0] === "true" : false;
+}
+
+export async function setScratchpadOpen(open: boolean): Promise<void> {
+  const res = await queryDictionary(
+    `INSERT INTO settings(key, value) VALUES ('scratchpad_open', '${open ? "true" : "false"}')
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value;`
+  );
+  if (res.error !== undefined) {
+    throw new Error(res.error);
+  }
+}
+
 /** True when the card (hanja + hangul) already lives in at least one deck. */
 export async function isCardInAnyDeck(
   hanja: string | null,
@@ -1490,6 +1553,8 @@ export async function addWord(
   if (res.error !== undefined) {
     throw new Error(res.error);
   }
+  // The new row lives in word_list, which the seed-query cache reads.
+  invalidateSeedQueryCache();
 }
 
 export async function addCardToDeck(
@@ -1669,4 +1734,7 @@ export async function importUserDataDump(dump: UserDataDump): Promise<void> {
   if (res.error !== undefined) {
     throw new Error(res.error);
   }
+  // The import can add custom words to word_list, which the seed-query
+  // cache reads.
+  invalidateSeedQueryCache();
 }

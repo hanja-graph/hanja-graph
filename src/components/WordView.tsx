@@ -66,6 +66,13 @@ interface CharacterDetail {
 interface WordViewProps {
   readonly lang: WordLanguage;
   readonly word: string;
+  /**
+   * When set, the view is being shown as an overlay (e.g. above the study
+   * card) rather than a full page: the "back to search" link in the
+   * not-found branch is replaced by a close action, and the embedding
+   * page renders its own close button.
+   */
+  readonly onClose?: () => void;
 }
 
 /** English name of a language, for prose and labels. */
@@ -313,7 +320,11 @@ export default function WordView(props: WordViewProps) {
         <p>
           No {languageName(props.lang)} word found for {props.word}.
         </p>
-        <Link to="/search">Back to search</Link>
+        {props.onClose ? (
+          <button onClick={props.onClose}>Close</button>
+        ) : (
+          <Link to="/search">Back to search</Link>
+        )}
       </div>
     );
   }

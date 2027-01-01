@@ -1,12 +1,14 @@
 import React from "react";
-import { Link } from "react-router-dom";
 
 import {
   DeckReviewManifest,
   getReviewBatch,
+  getScratchpadOpen,
   postReview,
+  setScratchpadOpen,
 } from "../data/CardDataProvider.js";
 import CardView from "./CardView";
+import WordView from "./WordView";
 
 import { Rating, State, reviewCard } from "../scheduler/FSRS";
 
@@ -28,7 +30,12 @@ export class StudyViewState {
     // True while the scratch pad (stylus drawing surface) is open below the
     // rating buttons. The pad is a per-session scratch space: it clears on
     // every rating, but stays open until the pen button is tapped again.
-    readonly scratchpad: boolean = false
+    // Whether it starts open is a global setting (see getScratchpadOpen).
+    readonly scratchpad: boolean = false,
+    // True while the word-info view is shown as an overlay above the card.
+    // The overlay keeps the study state (queue, scratch pad) alive instead
+    // of navigating to a separate word page.
+    readonly showWord: boolean = false
   ) {}
 }
 
@@ -77,6 +84,11 @@ export default class StudyView extends React.Component<
       }
     };
     queryData();
+    // The scratch pad's open/closed state is a global setting, so it
+    // survives review sessions and page loads.
+    getScratchpadOpen()
+      .then((open) => this.setState({ scratchpad: open }))
+      .catch((err) => console.error("Failed to load scratch pad setting:", err));
   }
 
   componentDidUpdate(
@@ -229,7 +241,20 @@ export default class StudyView extends React.Component<
   }
 
   private toggleScratchpad() {
-    this.setState({ scratchpad: !this.state.scratchpad });
+    const open = !this.state.scratchpad;
+    this.setState({ scratchpad: open });
+    // Persist so the next session/page load starts the same way.
+    setScratchpadOpen(open).catch((err) =>
+      console.error("Failed to save scratch pad setting:", err)
+    );
+  }
+
+  private showWordView() {
+    this.setState({ showWord: true });
+  }
+
+  private hideWordView() {
+    this.setState({ showWord: false });
   }
 
   onRate(rating: Rating) {
@@ -261,6 +286,9 @@ export default class StudyView extends React.Component<
       ...this.state,
       deck: deck,
       queue: queue,
+      // The word overlay describes the card being reviewed; close it so
+      // it cannot show the previous card's info.
+      showWord: false,
     });
   }
 
@@ -282,13 +310,13 @@ export default class StudyView extends React.Component<
             together in the upper-right corner and never move between the
             two layouts. */}
         <div className="study-corner">
-          <Link
+          <button
             className="study-word-link"
             title="Word info"
-            to={`/word/${entry.word.lang}/${entry.word.hanjaHangul}`}
+            onClick={this.showWordView.bind(this)}
           >
             📖
-          </Link>
+          </button>
           <button
             className="study-pen"
             title={scratchpad ? "Close the scratch pad" : "Open the scratch pad"}
@@ -332,6 +360,30 @@ export default class StudyView extends React.Component<
             >
               🧽
             </button>
+          </div>
+        ) : null}
+        {this.state.showWord ? (
+          /* The word view pops above the card instead of navigating away,
+             so the review queue, scratch pad, and drawing setting survive
+             it. It sits above every other layer on the page (the deck
+             menus use z-index up to 20). */
+          <div className="study-word-overlay">
+            <div className="study-word-overlay-bar">
+              <button
+                className="study-word-overlay-close"
+                title="Close word info"
+                onClick={this.hideWordView.bind(this)}
+              >
+                ✕
+              </button>
+            </div>
+            <div className="study-word-overlay-content">
+              <WordView
+                lang={entry.word.lang}
+                word={entry.word.hanjaHangul}
+                onClose={this.hideWordView.bind(this)}
+              />
+            </div>
           </div>
         ) : null}
       </div>

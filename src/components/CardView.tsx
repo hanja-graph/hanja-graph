@@ -145,6 +145,11 @@ export default class CardView extends React.Component<
   CardViewProps,
   CardViewState
 > {
+  // Guards background state updates: the component may unmount, or the
+  // displayed card may change, while sibling data is still loading.
+  private mounted = true;
+  private loadCounter = 0;
+
   constructor(props: CardViewProps) {
     super(props);
     this.state = new CardViewState();
@@ -152,6 +157,10 @@ export default class CardView extends React.Component<
 
   componentDidMount() {
     this.updateView(this.props);
+  }
+
+  componentWillUnmount() {
+    this.mounted = false;
   }
 
   componentDidUpdate(prevProps: CardViewProps) {
@@ -162,124 +171,140 @@ export default class CardView extends React.Component<
   }
 
   updateView(props: CardViewProps) {
+    const loadId = ++this.loadCounter;
+    const stillCurrent = (): boolean =>
+      this.mounted && this.loadCounter === loadId;
     const queryData = async () => {
       try {
         // Decks can mix Korean, Japanese, and Chinese words, so resolve the
         // language from the word key rather than assuming Korean.
         const word = await getWordInAnyLanguage(props.hanjaHangul);
-        if (word) {
-          const siblingsLists: Array<SiblingsViewProps> = [];
-          if (word.isChinese) {
-            // Chinese words are stored under both traditional and simplified
-            // heads; the card iterates the headword characters. A few heads
-            // are not CJK at all (e.g. "110", "3C") — those characters get a
-            // disabled section instead of a sibling lookup.
-            const head = word.hanja;
-            if (head == null) {
-              for (let i = 0; i < word.hangul.length; i++) {
-                siblingsLists.push({
-                  siblings: [],
-                  hanja: null,
-                  englishMeaning: "",
-                  crossSections: [],
-                });
-              }
-            } else {
-              for (let i = 0; i < head.length; i++) {
-                const ch = head[i];
-                if (!isCJKCharacter(ch)) {
-                  siblingsLists.push({
-                    siblings: [],
-                    hanja: null,
-                    englishMeaning: "",
-                    crossSections: [],
-                  });
-                  continue;
-                }
-                const [
-                  siblings,
-                  englishMeaning,
-                  koreanSiblings,
-                  japaneseSiblings,
-                ] = await Promise.all([
-                  getChineseSiblingsForCharacter(ch),
-                  getEnglishDefinitionForHanja(ch),
-                  getKoreanSiblingsForCharacter(ch),
-                  getJapaneseSiblingsForCharacter(ch),
-                ]);
-                siblingsLists.push({
-                  siblings: siblings,
-                  hanja: ch,
-                  englishMeaning: englishMeaning ? englishMeaning : "",
-                  crossSections: [
-                    { language: "kr", siblings: koreanSiblings },
-                    { language: "jp", siblings: japaneseSiblings },
-                  ],
-                });
-              }
-            }
-          } else if (word.isJapanese) {
-            // Japanese words are keyed on kanji, not on the kana reading:
-            // the reading does not line up character-for-character with the
-            // kanji, so iterate the kanji themselves. A native-only word
-            // (no kanji) gets one disabled section per kana character.
-            const kanji = word.hanja;
-            if (kanji == null) {
-              for (let i = 0; i < word.hangul.length; i++) {
-                siblingsLists.push({
-                  siblings: [],
-                  hanja: null,
-                  englishMeaning: "",
-                  crossSections: [],
-                });
-              }
-            } else {
-              for (let i = 0; i < kanji.length; i++) {
-                const [siblings, englishMeaning, koreanSiblings] =
-                  await Promise.all([
-                    getJapaneseSiblingsForCharacter(kanji[i]),
-                    getEnglishDefinitionForHanja(kanji[i]),
-                    getKoreanSiblingsForCharacter(kanji[i]),
-                  ]);
-                siblingsLists.push({
-                  siblings: siblings,
-                  hanja: kanji[i],
-                  englishMeaning: englishMeaning ? englishMeaning : "",
-                  crossSections: [{ language: "kr", siblings: koreanSiblings }],
-                });
-              }
-            }
-          } else {
-            for (let i = 0; i < word.hangul.length; i++) {
-              const hanja = word.hanja;
-              if (hanja == null) {
-                siblingsLists.push({
-                  siblings: [],
-                  hanja: null,
-                  englishMeaning: "",
-                  crossSections: [],
-                });
-              } else {
-                const [siblings, englishMeaning, japaneseSiblings] =
-                  await Promise.all([
-                    getSiblings(hanja[i], word.hangul),
-                    getEnglishDefinitionForHanja(hanja[i]),
-                    getJapaneseSiblingsForCharacter(hanja[i]),
-                  ]);
-                siblingsLists.push({
-                  siblings: siblings,
-                  hanja: hanja[i],
-                  englishMeaning: englishMeaning ? englishMeaning : "",
-                  crossSections: [{ language: "jp", siblings: japaneseSiblings }],
-                });
-              }
-            }
+        if (!word || !stillCurrent()) {
+          return;
+        }
+        // Phase 1: render the buttons immediately. Each character's sibling
+        // and definition data loads in the background and replaces its
+        // placeholder in place, so the card never blocks on the slow lookups.
+        const usesHeadword = word.isJapanese || word.isChinese;
+        const chars =
+          usesHeadword && word.hanja != null
+            ? Array.from(word.hanja)
+            : Array.from(word.hangul);
+        this.setState({
+          word: word,
+          siblings: chars.map(() => ({
+            siblings: [],
+            hanja: null,
+            englishMeaning: "",
+            crossSections: [],
+          })),
+          englishVisible: false,
+        });
+        const fillCharacter = async (
+          index: number,
+          data: SiblingsViewProps
+        ) => {
+          if (!stillCurrent()) {
+            return;
           }
-          this.setState({
-            word: word,
-            siblings: siblingsLists,
-            englishVisible: false,
+          this.setState((state) => {
+            const siblings = state.siblings.slice();
+            siblings[index] = data;
+            return { siblings };
           });
+        };
+        if (word.isChinese) {
+          // Chinese words are stored under both traditional and simplified
+          // heads; the card iterates the headword characters. A few heads
+          // are not CJK at all (e.g. "110", "3C") — those characters keep
+          // their disabled placeholder instead of a sibling lookup.
+          const head = word.hanja;
+          if (head == null) {
+            return;
+          }
+          const headChars = Array.from(head);
+          for (let i = 0; i < headChars.length; i++) {
+            const ch = headChars[i];
+            if (!isCJKCharacter(ch)) {
+              continue;
+            }
+            const [
+              siblings,
+              englishMeaning,
+              koreanSiblings,
+              japaneseSiblings,
+            ] = await Promise.all([
+              getChineseSiblingsForCharacter(ch),
+              getEnglishDefinitionForHanja(ch),
+              getKoreanSiblingsForCharacter(ch),
+              getJapaneseSiblingsForCharacter(ch),
+            ]);
+            if (!stillCurrent()) {
+              return;
+            }
+            await fillCharacter(i, {
+              siblings: siblings,
+              hanja: ch,
+              englishMeaning: englishMeaning ? englishMeaning : "",
+              crossSections: [
+                { language: "kr", siblings: koreanSiblings },
+                { language: "jp", siblings: japaneseSiblings },
+              ],
+            });
+          }
+        } else if (word.isJapanese) {
+          // Japanese words are keyed on kanji, not on the kana reading:
+          // the reading does not line up character-for-character with the
+          // kanji, so iterate the kanji themselves. A native-only word
+          // (no kanji) keeps its disabled placeholders.
+          const kanji = word.hanja;
+          if (kanji == null) {
+            return;
+          }
+          const kanjiChars = Array.from(kanji);
+          for (let i = 0; i < kanjiChars.length; i++) {
+            const [siblings, englishMeaning, koreanSiblings] =
+              await Promise.all([
+                getJapaneseSiblingsForCharacter(kanjiChars[i]),
+                getEnglishDefinitionForHanja(kanjiChars[i]),
+                getKoreanSiblingsForCharacter(kanjiChars[i]),
+              ]);
+            if (!stillCurrent()) {
+              return;
+            }
+            await fillCharacter(i, {
+              siblings: siblings,
+              hanja: kanjiChars[i],
+              englishMeaning: englishMeaning ? englishMeaning : "",
+              crossSections: [{ language: "kr", siblings: koreanSiblings }],
+            });
+          }
+        } else {
+          const hanja = word.hanja;
+          for (let i = 0; i < chars.length; i++) {
+            // Hangul-only words (and any character without a matching hanja)
+            // keep their disabled placeholder.
+            const ch =
+              hanja != null && i < hanja.length ? hanja[i] : null;
+            if (ch == null) {
+              continue;
+            }
+            const [siblings, englishMeaning, japaneseSiblings] =
+              await Promise.all([
+                getSiblings(ch, word.hangul),
+                getEnglishDefinitionForHanja(ch),
+                getJapaneseSiblingsForCharacter(ch),
+              ]);
+            if (!stillCurrent()) {
+              return;
+            }
+            await fillCharacter(i, {
+              siblings: siblings,
+              hanja: ch,
+              englishMeaning: englishMeaning ? englishMeaning : "",
+              crossSections: [{ language: "jp", siblings: japaneseSiblings }],
+            });
+          }
         }
       } catch (err) {}
     };
