@@ -663,14 +663,14 @@ body:has(.study-root) {
   -webkit-user-select: none;
 }
 
-/* The word card is a compact strip at the very top of the screen: the
-   answer region plus the character buttons. The answer region always
-   occupies the same fixed size, so revealing a card never moves the
-   ratings or the scratch pad. The right padding keeps the word and the
-   answer region clear of the corner controls. */
+/* The word card is a compact strip below the corner controls: the answer
+   region plus the character buttons. The answer region always occupies
+   the same fixed size, so revealing a card never moves the ratings or
+   the scratch pad. The corner row above is in normal flow, so the card
+   content starts clear of the buttons without any reserved padding. */
 .study-card-area {
   flex: 0 0 auto;
-  padding: 8px 80px 8px 8px;
+  padding: 8px;
 }
 
 /* The answer region holds the revealed English, and it occupies its full
@@ -757,14 +757,14 @@ body:has(.study-root) {
 }
 
 /* Corner controls: the word-info link and the pen toggle live together in
-   the upper-right corner and never move between the two layouts. */
+   the upper-right corner and never move between the two layouts. They are
+   a normal flow row rather than an overlay, so the card content below
+   always starts beneath them instead of beside them. */
 .study-corner {
-  position: absolute;
-  top: 8px;
-  right: 8px;
-  z-index: 2;
   display: flex;
+  justify-content: flex-end;
   gap: 6px;
+  padding: 8px 8px 0 8px;
 }
 /* Small floating controls: the two corner buttons and the canvas eraser. */
 .study-eraser,
