@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { ReactNode, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import Popup from "reactjs-popup";
 import "reactjs-popup/dist/index.css";
@@ -8,6 +8,7 @@ import {
   getChineseWord,
   getVietnameseWord,
   getExampleSentences,
+  getEnabledLanguages,
   getHanjaReadingInfo,
   HanjaReadingInfo,
   getSiblings,
@@ -24,6 +25,7 @@ import {
   setDefaultDeckName,
   isCardInAnyDeck,
   DEFAULT_DECK_NAME,
+  DEFAULT_ENABLED_LANGUAGES,
   Word,
   WordLanguage,
 } from "../data/CardDataProvider";
@@ -211,11 +213,42 @@ function KHangulCell(props: { koreanHangul: string }) {
   );
 }
 
+/**
+ * Returns the sentence with exact occurrences of the headword wrapped in
+ * <u>, so the word the examples illustrate stands out. v1 matches the
+ * headword verbatim — no inflected forms or script variants — so a
+ * sentence that doesn't contain it renders unchanged.
+ */
+function withUnderlinedHeadword(sentence: string, headword: string): ReactNode {
+  if (headword === "") {
+    return sentence;
+  }
+  const parts: Array<ReactNode> = [];
+  let rest = sentence;
+  let index = rest.indexOf(headword);
+  let partIndex = 0;
+  while (index !== -1) {
+    if (index > 0) {
+      parts.push(rest.slice(0, index));
+    }
+    parts.push(<u key={partIndex++}>{headword}</u>);
+    rest = rest.slice(index + headword.length);
+    index = rest.indexOf(headword);
+  }
+  if (rest !== "") {
+    parts.push(rest);
+  }
+  return parts;
+}
+
 export default function WordView(props: WordViewProps) {
   const [word, setWord] = useState<Word | undefined>(undefined);
   const [cognates, setCognates] = useState<Array<Word>>([]);
   const [characters, setCharacters] = useState<Array<CharacterDetail>>([]);
   const [exampleSentences, setExampleSentences] = useState<Array<string>>([]);
+  const [enabledLanguages, setEnabledLanguages] = useState<Array<WordLanguage>>([
+    ...DEFAULT_ENABLED_LANGUAGES,
+  ]);
   const [loading, setLoading] = useState(true);
   const [inAnyDeck, setInAnyDeck] = useState(false);
   const [deckNames, setDeckNames] = useState<Array<string>>([]);
@@ -232,6 +265,7 @@ export default function WordView(props: WordViewProps) {
     setCognates([]);
     setCharacters([]);
     setExampleSentences([]);
+    setEnabledLanguages([...DEFAULT_ENABLED_LANGUAGES]);
     setInAnyDeck(false);
     setDeckMenuOpen(false);
     setNewDeckOpen(false);
@@ -333,11 +367,12 @@ export default function WordView(props: WordViewProps) {
         if (found) {
           // Deck state for the heading controls: whether the card already
           // lives in any deck, the full deck list, and the current default
-          // deck. All three are independent reads. Example sentences
-          // (krdict 용례) are a fourth independent read, keyed on the
-          // headword's hangul; they only exist for Korean words, so the
-          // lookup is skipped for the other dictionaries.
-          const [inDeck, deckList, defaultDeckName, sentences] =
+          // deck. All three are independent reads. Example sentences are a
+          // fourth independent read, keyed on the headword's hangul; they
+          // only exist for Korean words, so the lookup is skipped for the
+          // other dictionaries. The enabled languages are a fifth read,
+          // which gates the per-character reading rows below.
+          const [inDeck, deckList, defaultDeckName, sentences, enabled] =
             await Promise.all([
               isCardInAnyDeck(found.hanja, found.hangul),
               getDecks(),
@@ -345,6 +380,7 @@ export default function WordView(props: WordViewProps) {
               props.lang === "kr"
                 ? getExampleSentences(found.hangul)
                 : Promise.resolve([] as Array<string>),
+              getEnabledLanguages(),
             ]);
           if (cancelled) {
             return;
@@ -353,6 +389,7 @@ export default function WordView(props: WordViewProps) {
           setDeckNames(deckList.map((deck) => deck.name));
           setDefaultDeck(defaultDeckName);
           setExampleSentences(sentences);
+          setEnabledLanguages(enabled);
         }
       } catch (err) {
         console.error("WordView: failed to load word", err);
@@ -388,6 +425,26 @@ export default function WordView(props: WordViewProps) {
 
   const reading =
     word.isJapanese || word.isVietnamese ? word.reading : word.hangul;
+
+  // The surface form the example sentences illustrate, underlined inside
+  // each sentence: the lemma for Korean, the kanji surface (or the kana
+  // reading for native-only words) for Japanese, the headword for Chinese,
+  // and the Hán-Việt reading for Vietnamese — Vietnamese sentences are
+  // written in the latin script.
+  const exampleHeadword = word.isJapanese
+    ? (word.hanja ?? word.reading ?? "")
+    : word.isChinese
+      ? (word.hanja ?? "")
+      : word.isVietnamese
+        ? (word.reading ?? "")
+        : word.hangul;
+
+  // Per-character reading rows for a language the user has disabled in
+  // Settings are hidden. Korean can never be disabled, so its row always
+  // shows.
+  const showJapaneseReadings = enabledLanguages.includes("jp");
+  const showChineseReadings = enabledLanguages.includes("cn");
+  const showVietnameseReadings = enabledLanguages.includes("vn");
 
   // Chinese headwords are stored in both scripts (traditional and
   // simplified), so a traditional headword has a simplified twin that is its
@@ -665,15 +722,18 @@ export default function WordView(props: WordViewProps) {
         </tbody>
       </table>
 
-      {/* Example sentences (용례) from the Korean Basic Dictionary. Only
-          Korean words have them, and they fill in after the definition
-          table, so the page is useful even before this lookup returns. */}
+      {/* Example sentences from the dictionary example corpora. They fill
+          in after the definition table, so the page is useful even before
+          this lookup returns. The headword is underlined inside each
+          sentence so the word being illustrated stands out. */}
       {exampleSentences.length > 0 && (
         <div className="example-sentences">
-          <h4>용례</h4>
+          <h4>Examples</h4>
           <ol>
             {exampleSentences.map((sentence, index) => (
-              <li key={index}>{sentence}</li>
+              <li key={index}>
+                {withUnderlinedHeadword(sentence, exampleHeadword)}
+              </li>
             ))}
           </ol>
         </div>
@@ -696,25 +756,25 @@ export default function WordView(props: WordViewProps) {
                       </td>
                     </tr>
                   )}
-                  {detail.info?.japaneseOn && (
+                  {showJapaneseReadings && detail.info?.japaneseOn && (
                     <tr>
                       <td className="label">音読み</td>
                       <td>{romajiListToKana(detail.info.japaneseOn, true)}</td>
                     </tr>
                   )}
-                  {detail.info?.japaneseKun && (
+                  {showJapaneseReadings && detail.info?.japaneseKun && (
                     <tr>
                       <td className="label">訓読み</td>
                       <td>{romajiListToKana(detail.info.japaneseKun, false)}</td>
                     </tr>
                   )}
-                  {detail.info?.chineseMandarin && (
+                  {showChineseReadings && detail.info?.chineseMandarin && (
                     <tr>
                       <td className="label">漢語</td>
                       <td>{detail.info.chineseMandarin}</td>
                     </tr>
                   )}
-                  {detail.info?.vietnamese && (
+                  {showVietnameseReadings && detail.info?.vietnamese && (
                     <tr>
                       <td className="label">漢越</td>
                       <td>{detail.info.vietnamese}</td>

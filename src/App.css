@@ -159,10 +159,9 @@ li { padding: 10px 0px 0px; }
   padding: 4px 4px 4px 12px;
 }
 
-/* Example sentences (용례) from the Korean Basic Dictionary on the word
-   page: a heading plus a compact numbered list. The ol's global padding is
-   tightened and the line-height opened up so multi-sentence lists read as
-   prose rather than a dense checklist. */
+/* Example sentences on the word page: a heading plus a compact numbered
+   list. The ol's global padding is tightened and the line-height opened up
+   so multi-sentence lists read as prose rather than a dense checklist. */
 .example-sentences {
   margin-top: 1em;
 }
@@ -176,6 +175,11 @@ li { padding: 10px 0px 0px; }
 .example-sentences li {
   padding: 2px 0;
   line-height: 1.5;
+}
+/* The headword inside an example sentence is underlined so the word the
+   sentence illustrates stands out. */
+.example-sentences u {
+  text-underline-offset: 2px;
 }
 
 /* The "more"/"less" toggle on collapsed sibling lists: override the huge
