@@ -511,6 +511,12 @@ body:has(.study-root) {
   display: block;
   text-align: left;
 }
+/* With the scratch pad open the ratings row and the canvas sit directly
+   below the card, so the answer region shrinks to two-thirds of its
+   normal height to give the drawing surface more room. */
+.study-card-area.scratchpad .study-answer {
+  height: min(20vh, 200px);
+}
 
 /* Scratch pad: the drawing surface at the bottom of the device. */
 .study-canvas-wrap {

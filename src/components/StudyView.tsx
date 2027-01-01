@@ -496,7 +496,11 @@ export default class StudyView extends React.Component<
             🖊️
           </button>
         </div>
-        <div className="study-card-area">
+        <div
+          className={
+            scratchpad ? "study-card-area scratchpad" : "study-card-area"
+          }
+        >
           <CardView hanjaHangul={entry.word.hanjaHangul} studyLayout></CardView>
         </div>
         <div className={scratchpad ? "study-ratings scratchpad" : "study-ratings"}>
