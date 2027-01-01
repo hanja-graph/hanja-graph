@@ -215,7 +215,7 @@ li { padding: 10px 0px 0px; }
   border: none;
   cursor: pointer;
   color: inherit;
-  font-size: 1.3em;
+  font-size: 1.6em;
   line-height: 1;
   padding: 3px 6px;
 }
@@ -412,6 +412,9 @@ body:has(.study-root) {
   flex-direction: column;
   background: var(--page-bg);
   overflow: hidden;
+  /* Fast stylus strokes must never turn into text selection. */
+  user-select: none;
+  -webkit-user-select: none;
 }
 
 /* The word card is a compact strip at the very top of the screen. Its
@@ -499,6 +502,10 @@ body:has(.study-root) {
   border: 1px solid var(--border);
   border-radius: 10px;
   cursor: pointer;
+  /* Swipes that start on a button should rate, not select its label. */
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
 }
 /* Solid colors so each rating reads at a glance; text color is chosen for
    contrast against each button's fill. */
@@ -518,9 +525,9 @@ body:has(.study-root) {
   border-color: #cccccc;
 }
 .study-ratings .easy {
-  background: #2f6fce;
+  background: #27ae60;
   color: #ffffff;
-  border-color: #2f6fce;
+  border-color: #27ae60;
 }
 
 /* With the scratch pad open the ratings collapse into a single horizontal

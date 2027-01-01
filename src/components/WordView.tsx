@@ -433,7 +433,7 @@ export default function WordView(props: WordViewProps) {
             title="Choose a deck"
             onClick={() => setDeckMenuOpen((open) => !open)}
           >
-            ⋮
+            ⋯
           </button>
           {deckMenuOpen && (
             <>
