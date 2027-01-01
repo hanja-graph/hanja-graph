@@ -427,6 +427,98 @@ body .popup-arrow {
   stroke: var(--popup-border);
 }
 
+/* ---- Character popup (CardView) ----
+   The popup is a flex column: a fixed "✕" bar on top, and a scrollable body
+   below holding the character header and the sibling list. The header shows
+   the character and its Korean reading as a button; tapping it pops the
+   English definition up in a nested overlay pinned above the popup. */
+.sibling-popup {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.sibling-popup-bar {
+  flex: 0 0 auto;
+  display: flex;
+  justify-content: flex-end;
+  padding: 8px;
+}
+.sibling-popup-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: 0 12px 12px;
+  box-sizing: border-box;
+}
+.sibling-popup-close,
+.sibling-definition-close {
+  width: 1.7em;
+  height: 1.7em;
+  font-size: 0.95em;
+  line-height: 1;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--chip-bg);
+  color: var(--chip-text);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* The header button reads as a chip so it looks tappable; it inherits the
+   global button size, matching the sibling word buttons beside it. */
+.sibling-header-button {
+  display: inline-block;
+  margin: 4px 0 8px;
+  padding: 6px 14px;
+  border: 1px solid var(--popup-border);
+  border-radius: 10px;
+  background: var(--chip-bg);
+  color: var(--chip-text);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+/* The definition overlay is fixed to the viewport and floats above the
+   character popup; tapping its backdrop dismisses it. */
+.sibling-definition-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.35);
+  padding: 16px;
+  box-sizing: border-box;
+}
+.sibling-definition-card {
+  max-width: 90vw;
+  max-height: 60vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--page-bg);
+  border: 1px solid var(--popup-border);
+  border-radius: 10px;
+  padding: 8px 12px 12px;
+  box-sizing: border-box;
+  overflow: hidden;
+}
+.sibling-definition-bar {
+  flex: 0 0 auto;
+  display: flex;
+  justify-content: flex-end;
+}
+.sibling-definition-text {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  line-height: 1.5;
+}
+
 /* Footnotes for the numbered source citations in the 英語 gloss row: small
    and muted so they read as page furniture rather than content. The global
    li padding is overridden to keep the list compact. */

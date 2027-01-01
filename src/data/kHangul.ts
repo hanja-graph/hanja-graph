@@ -63,3 +63,14 @@ export function parseKHangul(value: string): Array<KHangulReading> {
   }
   return readings;
 }
+
+/**
+ * The hangul readings of a `kHangul` value with their source codes stripped
+ * — e.g. `"전:1 진:N"` becomes `"전 진"`. For compact displays (the character
+ * popup's header) that show the reading without its provenance.
+ */
+export function kHangulDisplay(value: string): string {
+  return parseKHangul(value)
+    .map((reading) => reading.hangul)
+    .join(" ");
+}

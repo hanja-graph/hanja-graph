@@ -6,9 +6,10 @@ import {
   getSiblings,
   getJapaneseSiblingsForCharacter,
   getChineseSiblingsForCharacter,
-  getEnglishDefinitionForHanja,
+  getHanjaReadingInfo,
   Word,
 } from "../data/CardDataProvider.js";
+import { kHangulDisplay } from "../data/kHangul.js";
 
 class CardViewProps {
   constructor(
@@ -28,10 +29,15 @@ class SiblingViewState {
   constructor(readonly revealed: boolean = false) {}
 }
 
-const contentStyle = {
+// The character popup is a flex column: a fixed "x" bar on top, with the
+// character header and the sibling list scrolling in the body beneath it.
+const contentStyle: React.CSSProperties = {
   height: "70vh",
   width: "100%",
-  overflow: "auto",
+  display: "flex",
+  flexDirection: "column",
+  overflow: "hidden",
+  padding: 0,
 };
 
 class SiblingView extends React.Component<SiblingViewProps, SiblingViewState> {
@@ -60,8 +66,13 @@ class SiblingsViewProps {
   constructor(
     readonly siblings: Array<Word>,
     readonly hanja: string | null,
-    readonly englishMeaning: string
+    readonly koreanHangul: string | null,
+    readonly definition: string | null
   ) {}
+}
+
+class SiblingsViewState {
+  constructor(readonly definitionOpen: boolean = false) {}
 }
 
 /**
@@ -79,9 +90,13 @@ const isCJKCharacter = (ch: string): boolean => {
   );
 };
 
-class SiblingsView extends React.Component<SiblingsViewProps, any> {
+class SiblingsView extends React.Component<
+  SiblingsViewProps,
+  SiblingsViewState
+> {
   constructor(props: SiblingsViewProps) {
     super(props);
+    this.state = new SiblingsViewState();
   }
 
   render() {
@@ -91,12 +106,60 @@ class SiblingsView extends React.Component<SiblingsViewProps, any> {
       rows.push(<SiblingView key={i} word={elem} />);
       i++;
     }
+    // The header shows the character and its Korean reading without the
+    // kHangul source codes. When the character has an English definition
+    // the header is a button that pops the definition up on top of the
+    // popup; without one it stays plain text.
+    const character = this.props.hanja ?? "";
+    const hangul =
+      this.props.koreanHangul != null
+        ? kHangulDisplay(this.props.koreanHangul)
+        : "";
+    const header = hangul !== "" ? `${character} / ${hangul}` : character;
+    const hasDefinition =
+      this.props.definition != null && this.props.definition !== "";
+    const closeDefinition = () => this.setState({ definitionOpen: false });
     return (
       <div>
         <div>
-          {this.props.hanja} / {this.props.englishMeaning}{" "}
+          {hasDefinition ? (
+            <button
+              className="sibling-header-button"
+              title="Show the English definition"
+              onClick={() => this.setState({ definitionOpen: true })}
+            >
+              {header}
+            </button>
+          ) : (
+            header
+          )}
         </div>
         <div>{rows}</div>
+        {this.state.definitionOpen && hasDefinition && (
+          /* The definition pops up over the character popup. It is fixed
+             to the viewport (the popup content carries no transform, so
+             `fixed` escapes it) and sits above the popup's own overlay;
+             tapping its backdrop or the "✕" dismisses it. */
+          <div className="sibling-definition-overlay" onClick={closeDefinition}>
+            <div
+              className="sibling-definition-card"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="sibling-definition-bar">
+                <button
+                  className="sibling-definition-close"
+                  title="Close definition"
+                  onClick={closeDefinition}
+                >
+                  ✕
+                </button>
+              </div>
+              <div className="sibling-definition-text">
+                {this.props.definition}
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     );
   }
@@ -106,6 +169,10 @@ class CardViewState {
   englishVisible: boolean = false;
   word: Word | undefined = undefined;
   siblings: Array<SiblingsViewProps> = [];
+  // Index of the character popup that is open — only one modal popup can
+  // be open at a time. The popups are controlled so their "✕" button can
+  // close them programmatically.
+  popupOpenIndex: number | null = null;
 }
 
 export default class CardView extends React.Component<
@@ -162,9 +229,11 @@ export default class CardView extends React.Component<
           siblings: chars.map(() => ({
             siblings: [],
             hanja: null,
-            englishMeaning: "",
+            koreanHangul: null,
+            definition: null,
           })),
           englishVisible: false,
+          popupOpenIndex: null,
         });
         const fillCharacter = async (
           index: number,
@@ -194,9 +263,9 @@ export default class CardView extends React.Component<
             if (!isCJKCharacter(ch)) {
               continue;
             }
-            const [siblings, englishMeaning] = await Promise.all([
+            const [siblings, readingInfo] = await Promise.all([
               getChineseSiblingsForCharacter(ch),
-              getEnglishDefinitionForHanja(ch),
+              getHanjaReadingInfo(ch),
             ]);
             if (!stillCurrent()) {
               return;
@@ -204,7 +273,8 @@ export default class CardView extends React.Component<
             await fillCharacter(i, {
               siblings: siblings,
               hanja: ch,
-              englishMeaning: englishMeaning ? englishMeaning : "",
+              koreanHangul: readingInfo?.koreanHangul ?? null,
+              definition: readingInfo?.definition ?? null,
             });
           }
         } else if (word.isJapanese) {
@@ -218,9 +288,9 @@ export default class CardView extends React.Component<
           }
           const kanjiChars = Array.from(kanji);
           for (let i = 0; i < kanjiChars.length; i++) {
-            const [siblings, englishMeaning] = await Promise.all([
+            const [siblings, readingInfo] = await Promise.all([
               getJapaneseSiblingsForCharacter(kanjiChars[i]),
-              getEnglishDefinitionForHanja(kanjiChars[i]),
+              getHanjaReadingInfo(kanjiChars[i]),
             ]);
             if (!stillCurrent()) {
               return;
@@ -228,7 +298,8 @@ export default class CardView extends React.Component<
             await fillCharacter(i, {
               siblings: siblings,
               hanja: kanjiChars[i],
-              englishMeaning: englishMeaning ? englishMeaning : "",
+              koreanHangul: readingInfo?.koreanHangul ?? null,
+              definition: readingInfo?.definition ?? null,
             });
           }
         } else {
@@ -241,9 +312,9 @@ export default class CardView extends React.Component<
             if (ch == null) {
               continue;
             }
-            const [siblings, englishMeaning] = await Promise.all([
+            const [siblings, readingInfo] = await Promise.all([
               getSiblings(ch, word.hangul),
-              getEnglishDefinitionForHanja(ch),
+              getHanjaReadingInfo(ch),
             ]);
             if (!stillCurrent()) {
               return;
@@ -251,7 +322,8 @@ export default class CardView extends React.Component<
             await fillCharacter(i, {
               siblings: siblings,
               hanja: ch,
-              englishMeaning: englishMeaning ? englishMeaning : "",
+              koreanHangul: readingInfo?.koreanHangul ?? null,
+              definition: readingInfo?.definition ?? null,
             });
           }
         }
@@ -295,14 +367,29 @@ export default class CardView extends React.Component<
                 position="right top"
                 key={i}
                 modal
+                open={this.state.popupOpenIndex === i}
+                onOpen={() => this.setState({ popupOpenIndex: i })}
+                onClose={() => this.setState({ popupOpenIndex: null })}
                 contentStyle={contentStyle}
               >
-                <div>
-                  <SiblingsView
-                    siblings={this.state.siblings[i].siblings}
-                    hanja={this.state.siblings[i].hanja}
-                    englishMeaning={this.state.siblings[i].englishMeaning}
-                  />
+                <div className="sibling-popup">
+                  <div className="sibling-popup-bar">
+                    <button
+                      className="sibling-popup-close"
+                      title="Close"
+                      onClick={() => this.setState({ popupOpenIndex: null })}
+                    >
+                      ✕
+                    </button>
+                  </div>
+                  <div className="sibling-popup-body">
+                    <SiblingsView
+                      siblings={this.state.siblings[i].siblings}
+                      hanja={this.state.siblings[i].hanja}
+                      koreanHangul={this.state.siblings[i].koreanHangul}
+                      definition={this.state.siblings[i].definition}
+                    />
+                  </div>
                 </div>
               </Popup>
             );

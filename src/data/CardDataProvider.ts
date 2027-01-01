@@ -891,30 +891,6 @@ export async function getHanjaReadingInfo(
   };
 }
 
-export async function getEnglishDefinitionForHanja(
-  hanja: string
-): Promise<string | undefined> {
-  assertCharacter(hanja);
-  const codepoint = 'U+' + hanja.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0');
-  const query = `SELECT korean_hangul, definition FROM hanja_readings WHERE codepoint = '${codepoint}'`;
-  const result = await cachedSeedQuery(query);
-  if (result.values.length === 0) {
-    return undefined;
-  }
-  const [koreanHangul, definition] = result.values[0];
-  let def = '';
-  if (koreanHangul) {
-    def += koreanHangul;
-    if (definition) {
-      def += '/';
-    }
-  }
-  if (definition) {
-    def += definition;
-  }
-  return def;
-}
-
 export async function getSiblings(
   hanja: string | null,
   hangulWord: string

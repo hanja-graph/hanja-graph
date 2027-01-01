@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
 import {
   parseKHangul,
+  kHangulDisplay,
   KHANGUL_SOURCE_CODE_DESCRIPTIONS,
 } from "../data/kHangul.js";
 
@@ -49,4 +50,12 @@ test("every observed source code character has a description", () => {
       expect(KHANGUL_SOURCE_CODE_DESCRIPTIONS[codeChar]).toBeTruthy();
     }
   }
+});
+
+test("kHangulDisplay strips the source codes, keeping the readings", () => {
+  expect(kHangulDisplay("언:0E")).toBe("언");
+  expect(kHangulDisplay("전:1 진:N")).toBe("전 진");
+  expect(kHangulDisplay("탈:0E 태:N")).toBe("탈 태");
+  // A field without codes (or without a colon) survives unchanged.
+  expect(kHangulDisplay("언")).toBe("언");
 });
