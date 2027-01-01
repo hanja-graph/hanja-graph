@@ -37,7 +37,8 @@ import { simplifiedChineseFor } from "../data/simplifiedChineseOverrides";
  * everything the database knows about the word: the word itself, its
  * reading, its english gloss, a per-character breakdown from
  * `hanja_readings` (Korean hangul, Japanese on/kun readings, Chinese
- * Mandarin, English definition), and sibling words sharing a character.
+ * Mandarin, Vietnamese, English definition), and sibling words sharing a
+ * character.
  *
  * `lang` selects the dictionary: "kr" looks the word up in `word_list`
  * (Korean), "jp" in `japanese_word_list` (Japanese), "cn" in
@@ -660,6 +661,12 @@ export default function WordView(props: WordViewProps) {
                     <tr>
                       <td className="label">漢語</td>
                       <td>{detail.info.chineseMandarin}</td>
+                    </tr>
+                  )}
+                  {detail.info?.vietnamese && (
+                    <tr>
+                      <td className="label">漢越</td>
+                      <td>{detail.info.vietnamese}</td>
                     </tr>
                   )}
                   {detail.info?.definition && (

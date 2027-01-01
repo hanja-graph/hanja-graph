@@ -4,5 +4,6 @@ CREATE TABLE `hanja_readings` (
   `japanese_on` TEXT,
   `japanese_kun` TEXT,
   `chinese_mandarin` TEXT,
+  `vietnamese` TEXT,
   `definition` TEXT
 );

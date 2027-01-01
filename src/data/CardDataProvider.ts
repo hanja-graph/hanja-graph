@@ -206,6 +206,24 @@ export const initializeAndSeedDictionary = async (
     (seeding) => report("Radicals", seeding)
   );
   console.log("Seeding English Hanja definitions.");
+  // Migration: databases created before the `vietnamese` column existed hold
+  // a schema without it. The table is fully regenerable from the committed
+  // seed, so drop it and let loadTable re-seed with the current schema.
+  const hanjaReadingsTableInfo = await queryDictionary(
+    "PRAGMA table_info(hanja_readings);"
+  );
+  const hanjaReadingsTableRows: Array<Array<any>> =
+    hanjaReadingsTableInfo.values ?? [];
+  const hanjaReadingsTableExists = hanjaReadingsTableRows.length > 0;
+  const hanjaReadingsHasVietnamese = hanjaReadingsTableRows.some(
+    (row) => row[1] === "vietnamese"
+  );
+  if (hanjaReadingsTableExists && !hanjaReadingsHasVietnamese) {
+    console.log(
+      "Migrating hanja_readings: dropping pre-vietnamese table to re-seed."
+    );
+    await queryDictionary("DROP TABLE IF EXISTS hanja_readings;");
+  }
   await loadTable(
     hanjaReadingsSchema,
     [hanjaReadingsData],
@@ -998,13 +1016,14 @@ export async function getWordInAnyLanguage(
 /**
  * Full per-character reading row from `hanja_readings`, used by the word
  * dictionary view to show every column (Korean hangul, Japanese on/kun,
- * Chinese Mandarin, English definition) without hiding anything.
+ * Chinese Mandarin, Vietnamese, English definition) without hiding anything.
  */
 export interface HanjaReadingInfo {
   readonly koreanHangul: string | null;
   readonly japaneseOn: string | null;
   readonly japaneseKun: string | null;
   readonly chineseMandarin: string | null;
+  readonly vietnamese: string | null;
   readonly definition: string | null;
 }
 
@@ -1014,18 +1033,25 @@ export async function getHanjaReadingInfo(
   assertCharacter(hanja);
   const codepoint =
     "U+" + hanja.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0");
-  const query = `SELECT korean_hangul, japanese_on, japanese_kun, chinese_mandarin, definition FROM hanja_readings WHERE codepoint = '${codepoint}'`;
+  const query = `SELECT korean_hangul, japanese_on, japanese_kun, chinese_mandarin, vietnamese, definition FROM hanja_readings WHERE codepoint = '${codepoint}'`;
   const result = await cachedSeedQuery(query);
   if (result.values.length === 0) {
     return undefined;
   }
-  const [koreanHangul, japaneseOn, japaneseKun, chineseMandarin, definition] =
-    result.values[0];
+  const [
+    koreanHangul,
+    japaneseOn,
+    japaneseKun,
+    chineseMandarin,
+    vietnamese,
+    definition,
+  ] = result.values[0];
   return {
     koreanHangul: koreanHangul ?? null,
     japaneseOn: japaneseOn ?? null,
     japaneseKun: japaneseKun ?? null,
     chineseMandarin: chineseMandarin ?? null,
+    vietnamese: vietnamese ?? null,
     definition: definition ?? null,
   };
 }
