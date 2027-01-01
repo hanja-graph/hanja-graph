@@ -22,6 +22,12 @@
   --table-cell-border: #aaaaaa;
   --popup-border: #d7d7d7;
   --error: #922222;
+
+  /* The scratch pad's drawing surface: a grayish panel with faint ruled
+     lines, like lined paper, so the area reads as a place to write (see
+     .study-canvas). */
+  --pad-bg: #f0f0f0;
+  --pad-line: #d6d6d6;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -43,6 +49,9 @@
     --table-cell-border: #44464a;
     --popup-border: #4a4c50;
     --error: #e07373;
+
+    --pad-bg: #26282c;
+    --pad-line: #3b3e44;
   }
 }
 

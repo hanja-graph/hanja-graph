@@ -733,6 +733,19 @@ body:has(.study-root) {
   inset: 0;
   width: 100%;
   height: 100%;
+  /* The surface reads as a distinct writing area: a grayish panel with
+     faint ruled lines about half an inch apart, like lined paper, so a
+     first-time visitor can tell what the area is for. The lines live in
+     the CSS background, behind the transparent stroke bitmap, so they
+     survive clearing and never enter the stroke data. */
+  background-color: var(--pad-bg);
+  background-image: repeating-linear-gradient(
+    to bottom,
+    transparent 0,
+    transparent calc(0.5in - 1px),
+    var(--pad-line) calc(0.5in - 1px),
+    var(--pad-line) 0.5in
+  );
   /* Drawing must never scroll or zoom the page. */
   touch-action: none;
 }
