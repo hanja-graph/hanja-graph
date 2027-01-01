@@ -61,7 +61,7 @@ export default class DecksView extends React.Component<
             edit glyph in the last column. No header row — the mode
             labels themselves live in the cells and the layout is
             obvious enough without one. */}
-        <table className="word-table deck-table">
+        <table className="deck-table">
           <tbody>
             {this.state.decks.map((deck) => (
               <tr key={deck.name}>

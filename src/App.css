@@ -209,22 +209,26 @@ li { padding: 10px 0px 0px; }
   text-align: center;
 }
 
-/* Deck menu: the deck name, four mode columns, and an edit glyph. The
-   name takes the lion's share of the width; the mode columns are compact
-   and centered, and the edit column stays narrow. The table text is a
-   little smaller than the word table's so the four mode labels never
-   overflow their cells on a phone screen. */
+/* Deck menu: the deck name, four mode columns, and an edit glyph.
+   Unlike the word table this one uses auto layout: each mode column
+   sizes itself to its label and wraps only when the screen genuinely
+   has no room, while the deck-name column absorbs the leftover width
+   and wraps long names instead of squeezing the mode cells. */
 .deck-table {
-  font-size: 0.9em;
-}
-.deck-table td:nth-child(-n + 2) {
+  table-layout: auto;
+  /* Shrink to fit the content rather than stretching across the
+     viewport: a short deck name should not pad the row out to full
+     width. The table is still capped by the viewport (max-width via
+     the containing block), so columns wrap only when space runs out. */
   width: auto;
-}
-.deck-table td:first-child {
-  width: 34%;
+  font-size: 0.9em;
 }
 .deck-table td {
   text-align: center;
+}
+.deck-table td:first-child {
+  /* The only column allowed to break: long deck names wrap here
+     rather than stretching the row past the viewport. */
   overflow-wrap: anywhere;
 }
 .deck-table td:last-child {
