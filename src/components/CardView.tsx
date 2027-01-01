@@ -366,7 +366,14 @@ export default class CardView extends React.Component<
     }
     return (
       <div>
-        <button onClick={this.toggleEnglish.bind(this)}>
+        <button
+          className={
+            this.state.englishVisible && this.state.word
+              ? "study-english revealed"
+              : "study-english"
+          }
+          onClick={this.toggleEnglish.bind(this)}
+        >
           {this.state.englishVisible && this.state.word
             ? this.state.word.english
             : "?"}
