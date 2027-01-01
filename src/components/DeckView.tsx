@@ -62,19 +62,32 @@ function DeckTable(props: {
 export default function DeckView() {
   const [tableData, setTableData] =
     useState<DeckReviewManifest>(EMPTY_REVIEW_STATE);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const { deckName } = useParams();
   useEffect(() => {
     if (deckName !== undefined && deckName.length > 0) {
-      getCardsForDeck(deckName).then((result) => {
-        setTableData(result);
-      });
+      setLoadError(null);
+      getCardsForDeck(deckName)
+        .then((result) => {
+          setTableData(result);
+        })
+        .catch((err) => {
+          // An empty list with no explanation is worse than a visible
+          // failure, so show the error rather than swallowing it.
+          console.error("Failed to load deck:", err);
+          setLoadError(err instanceof Error ? err.message : String(err));
+        });
     } else {
       setTableData(EMPTY_REVIEW_STATE);
     }
   }, [deckName]);
   return (
     <div>
-      <DeckTable reviewManifest={tableData} deckName={deckName} />
+      {loadError !== null ? (
+        <div>Could not load deck: {loadError}</div>
+      ) : (
+        <DeckTable reviewManifest={tableData} deckName={deckName} />
+      )}
     </div>
   );
 }

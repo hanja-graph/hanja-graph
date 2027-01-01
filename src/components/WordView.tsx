@@ -211,6 +211,7 @@ export default function WordView(props: WordViewProps) {
   const [deckMenuOpen, setDeckMenuOpen] = useState(false);
   const [newDeckOpen, setNewDeckOpen] = useState(false);
   const [newDeckName, setNewDeckName] = useState("");
+  const [deckError, setDeckError] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -222,6 +223,7 @@ export default function WordView(props: WordViewProps) {
     setDeckMenuOpen(false);
     setNewDeckOpen(false);
     setNewDeckName("");
+    setDeckError(null);
     // Second stage: the sibling words. Each character needs two
     // dictionary-wide searches (same language plus the cross-language
     // dictionary) — the most expensive queries on this page — so they are
@@ -397,10 +399,20 @@ export default function WordView(props: WordViewProps) {
   }
 
   // Adds the word to `name`, creating the deck as a side effect if the name
-  // is new (decks are just distinct names in the tags table).
+  // is new (decks are just distinct names in the tags table). Returns false
+  // (and records `deckError`) if the add failed, so a failed add never looks
+  // like a silently empty deck.
   const addWordToDeck = async (name: string) => {
-    await addCardToDeck(name, word.hanja, word.hangul);
-    setInAnyDeck(true);
+    try {
+      await addCardToDeck(name, word.hanja, word.hangul);
+      setInAnyDeck(true);
+      setDeckError(null);
+      return true;
+    } catch (err) {
+      console.error("Failed to add word to deck:", err);
+      setDeckError(err instanceof Error ? err.message : String(err));
+      return false;
+    }
   };
 
   // The stacked-card button: one tap files the word under the default deck.
@@ -412,7 +424,9 @@ export default function WordView(props: WordViewProps) {
   // new default deck.
   const pickDeck = async (name: string) => {
     setDeckMenuOpen(false);
-    await addWordToDeck(name);
+    if (!(await addWordToDeck(name))) {
+      return;
+    }
     await setDefaultDeckName(name);
     setDefaultDeck(name);
   };
@@ -431,7 +445,9 @@ export default function WordView(props: WordViewProps) {
     }
     setNewDeckOpen(false);
     setNewDeckName("");
-    await addWordToDeck(name);
+    if (!(await addWordToDeck(name))) {
+      return;
+    }
     await setDefaultDeckName(name);
     setDefaultDeck(name);
     setDeckNames((prev) => (prev.includes(name) ? prev : [...prev, name]));
@@ -545,6 +561,9 @@ export default function WordView(props: WordViewProps) {
           )}
         </div>
       </div>
+      {deckError !== null && (
+        <div className="deck-error">Could not add to deck: {deckError}</div>
+      )}
       <table className="dict-table">
         <tbody>
           <tr>

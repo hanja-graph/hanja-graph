@@ -291,6 +291,9 @@ export const initializeAndSeedDictionary = async (
   // once per database; on databases with the current schema the probe finds
   // the stability column and this is skipped.
   const reviewsTableInfo = await queryDictionary("PRAGMA table_info(reviews);");
+  if (reviewsTableInfo.error !== undefined) {
+    throw new Error(`reviews probe failed: ${reviewsTableInfo.error}`);
+  }
   const reviewsTableRows: Array<Array<any>> = reviewsTableInfo.values ?? [];
   const reviewsTableExists = reviewsTableRows.length > 0;
   const reviewsHasStability = reviewsTableRows.some(
@@ -360,6 +363,9 @@ ${legacyValues.join(",\n")};`
   // above — copy every row through as mode 'backward' (the mode that
   // predates the feature), then swap the tables.
   const reviewsModeInfo = await queryDictionary("PRAGMA table_info(reviews);");
+  if (reviewsModeInfo.error !== undefined) {
+    throw new Error(`reviews mode probe failed: ${reviewsModeInfo.error}`);
+  }
   const reviewsModeRows: Array<Array<any>> = reviewsModeInfo.values ?? [];
   const reviewsHasMode = reviewsModeRows.some((row) => row[1] === "mode");
   if (reviewsModeRows.length > 0 && !reviewsHasMode) {
@@ -389,16 +395,19 @@ ${legacyValues.join(",\n")};`
     for (const elem of preModeReviews.values ?? []) {
       // elem[0] hanja, elem[1] hangul, elem[2] state, elem[3] step,
       // elem[4] stability, elem[5] difficulty, elem[6] due,
-      // elem[7] last_reviewed.
+      // elem[7] last_reviewed. The datetime columns arrive as the raw
+      // 'YYYY-MM-DD HH:MM:SS' strings SQLite already stores them in; they
+      // are NOT Date objects, so they pass through verbatim (running them
+      // through formatSqlDateTime would throw).
       preModeValues.push(
         `(${buildHanjaString(elem[0])}, '${elem[1]}', 'backward', ${elem[2]}, ${
           elem[3] === null ? "NULL" : elem[3]
         }, ${elem[4] === null ? "NULL" : elem[4]}, ${
           elem[5] === null ? "NULL" : elem[5]
-        }, '${formatSqlDateTime(elem[6])}', ${
-          elem[7] === null
+        }, '${elem[6]}', ${
+          elem[7] === null || elem[7] === undefined
             ? "NULL"
-            : `'${formatSqlDateTime(elem[7])}'`
+            : `'${elem[7]}'`
         })`
       );
     }
@@ -1804,6 +1813,11 @@ export async function getCardsForDeck(
       AND reviews.mode = '${mode}'
   WHERE tags.name = '${deckName}';`;
   const res = await queryDictionary(query);
+  // A failed query (e.g. a reviews table predating the mode column) used to
+  // look exactly like an empty deck; surface it instead.
+  if (res.error !== undefined) {
+    throw new Error(res.error);
+  }
   let states: Array<CardReviewStateEntry> = [];
   for (const elem of res.values) {
     let hanjaHangul = `${elem[0]}${elem[1]}`;
@@ -1848,6 +1862,11 @@ export async function getReviewBatch(
     AND (reviews.due IS NULL OR reviews.due <= datetime('now'));
   `;
   const res = await queryDictionary(query);
+  // As in getCardsForDeck: a SQL failure must not masquerade as "no cards
+  // are due", which would read as "you have finished all reviews".
+  if (res.error !== undefined) {
+    throw new Error(res.error);
+  }
   let states: Array<CardReviewStateEntry> = [];
   for (const elem of res.values) {
     let hanjaHangul = `${elem[0]}${elem[1]}`;

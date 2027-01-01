@@ -310,6 +310,14 @@ li { padding: 10px 0px 0px; }
   font-size: 0.8em;
 }
 
+/* Shown when adding a word to a deck fails, so the failure is visible
+   rather than looking like a silently empty deck. */
+.deck-error {
+  color: var(--error);
+  font-size: 0.85em;
+  margin: 4px 0;
+}
+
 /* Stacked-flashcards icon: two offset rounded rectangles. Outlined when
    the word is in no deck, filled green once it is in any deck. */
 .deck-stack-button {
