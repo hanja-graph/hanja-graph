@@ -164,9 +164,32 @@ export default function App() {
 }
 
 function Layout() {
+  const headerRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    const header = headerRef.current;
+    if (!header) {
+      return;
+    }
+    // Publish the header's height as a CSS variable so fixed surfaces
+    // (the study page) can position themselves just below it. The header
+    // wraps on narrow screens, so its height is observed rather than
+    // assumed.
+    const publish = () => {
+      document.documentElement.style.setProperty(
+        "--app-header-height",
+        `${header.getBoundingClientRect().height}px`
+      );
+    };
+    publish();
+    const observer = new ResizeObserver(publish);
+    observer.observe(header);
+    return () => observer.disconnect();
+  }, []);
+
   return (
     <div>
-      <header className="app-header">
+      <header className="app-header" ref={headerRef}>
         <Link to="/search" className="app-title">
           漢字地図
         </Link>

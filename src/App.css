@@ -448,16 +448,21 @@ body .popup-arrow {
 }
 
 /* ---- Study page ----
-   The study view is a focused, full-screen surface: it is positioned over
-   the whole viewport (including the app header) so nothing can scroll and
-   the rating buttons stay in the same place for muscle memory. The page
-   behind it is locked too, in case the browser tries to rubber-band. */
+   The study view is a focused, full-screen surface positioned just below
+   the app header (whose height is published as --app-header-height by
+   Layout), so the header stays visible and tappable as an exit. Nothing
+   can scroll and the rating buttons stay in the same place for muscle
+   memory. The page behind it is locked too, in case the browser tries to
+   rubber-band. */
 body:has(.study-root) {
   overflow: hidden;
 }
 .study-root {
   position: fixed;
-  inset: 0;
+  top: var(--app-header-height, 0px);
+  left: 0;
+  right: 0;
+  bottom: 0;
   display: flex;
   flex-direction: column;
   background: var(--page-bg);
@@ -593,11 +598,15 @@ body:has(.study-root) {
 /* ---- Word-info overlay ----
    The word view pops above the card instead of navigating to its own
    page, so the review queue and scratch pad survive it. It covers the
-   whole viewport and sits above every other layer on the study page
-   (the deck menus use z-index up to 20). */
+   study surface (below the app header, which stays tappable) and sits
+   above every other layer on the study page (the deck menus use
+   z-index up to 20). */
 .study-word-overlay {
   position: fixed;
-  inset: 0;
+  top: var(--app-header-height, 0px);
+  left: 0;
+  right: 0;
+  bottom: 0;
   z-index: 30;
   display: flex;
   flex-direction: column;
