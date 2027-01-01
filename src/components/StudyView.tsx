@@ -497,7 +497,10 @@ export default class StudyView extends React.Component<
           </button>
         </div>
         <div className="study-card-area">
-          <CardView hanjaHangul={entry.word.hanjaHangul}></CardView>
+          <CardView
+            hanjaHangul={entry.word.hanjaHangul}
+            overlayGloss
+          ></CardView>
         </div>
         <div className={scratchpad ? "study-ratings scratchpad" : "study-ratings"}>
           <button className="again" onClick={this.onRate.bind(this, Rating.Again)}>

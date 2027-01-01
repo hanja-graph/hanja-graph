@@ -13,7 +13,13 @@ import {
 } from "../data/CardDataProvider.js";
 
 class CardViewProps {
-  constructor(readonly hanjaHangul: string) {}
+  constructor(
+    readonly hanjaHangul: string,
+    // Study page only: the revealed English gloss is shown in a fixed-size
+    // overlay panel (see .study-english-panel) instead of growing this
+    // button, so revealing a card never reshuffles the page around it.
+    readonly overlayGloss?: boolean
+  ) {}
 }
 
 class SiblingViewProps {
@@ -366,18 +372,16 @@ export default class CardView extends React.Component<
     }
     return (
       <div>
-        <button
-          className={
-            this.state.englishVisible && this.state.word
-              ? "study-english revealed"
-              : "study-english"
-          }
-          onClick={this.toggleEnglish.bind(this)}
-        >
-          {this.state.englishVisible && this.state.word
+        <button onClick={this.toggleEnglish.bind(this)}>
+          {this.state.englishVisible &&
+          !this.props.overlayGloss &&
+          this.state.word
             ? this.state.word.english
             : "?"}
         </button>
+        {this.state.englishVisible && this.props.overlayGloss && this.state.word ? (
+          <div className="study-english-panel">{this.state.word.english}</div>
+        ) : null}
         <div>
           {rows}
           {extra}

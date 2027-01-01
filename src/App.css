@@ -472,23 +472,32 @@ body:has(.study-root) {
   -webkit-user-select: none;
 }
 
-/* The word card is a compact strip at the very top of the screen. The
-   character buttons are small, so the strip is clipped rather than
-   scrolled; the one exception is the revealed gloss, which gets its own
-   fixed-size scrollable panel (see .study-english.revealed below). The
-   right padding keeps the word clear of the corner controls. */
+/* The word card is a compact strip at the very top of the screen. Its
+   height depends only on the character buttons, never on whether the
+   gloss is revealed: the revealed English is an overlay panel anchored
+   just below the strip (see .study-english-panel), positioned out of
+   flow, so revealing a card leaves the ratings and the scratch pad
+   exactly where they were. The right padding keeps the word clear of
+   the corner controls. */
 .study-card-area {
+  position: relative;
   flex: 0 0 auto;
-  overflow: hidden;
   padding: 8px 80px 8px 8px;
 }
 
-/* The revealed English gloss is a fixed-size panel rather than a button
-   that grows with its text, so revealing a card never reshuffles the
-   ratings or the scratch pad no matter how long the definition is.
-   Glosses longer than the panel scroll inside it. The height stays well
-   clear of the ratings column (half the screen) even on short viewports. */
-.study-card-area .study-english.revealed {
+/* The revealed English gloss is a fixed-size overlay panel. Because it
+   is positioned out of flow, revealing a card never moves anything on
+   the page, no matter how long the definition is; glosses longer than
+   the panel scroll inside it. The panel sits above the ratings and the
+   scratch pad (z-index 3, below the word-info overlay's 30) with an
+   opaque background so the controls behind it do not show through. */
+.study-card-area .study-english-panel {
+  position: absolute;
+  top: 100%;
+  left: 8px;
+  right: 8px;
+  margin-top: 6px;
+  z-index: 3;
   height: min(30vh, 300px);
   overflow-y: auto;
   /* Slightly smaller than the default button type — calc(20px + 2vmin) —
@@ -496,6 +505,11 @@ body:has(.study-root) {
   font-size: calc(16px + 1.6vmin);
   line-height: 1.4;
   text-align: left;
+  background: var(--page-bg);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px 12px;
+  box-sizing: border-box;
 }
 
 /* Scratch pad: the drawing surface at the bottom of the device. */
