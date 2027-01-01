@@ -222,6 +222,51 @@ export default function WordView(props: WordViewProps) {
     setDeckMenuOpen(false);
     setNewDeckOpen(false);
     setNewDeckName("");
+    // Second stage: the sibling words. Each character needs two
+    // dictionary-wide searches (same language plus the cross-language
+    // dictionary) — the most expensive queries on this page — so they are
+    // held back until everything else is on screen, then fill in
+    // per-character as each pair arrives.
+    const loadSiblings = async (found: Word) => {
+      for (const character of Array.from(found.hanja ?? "")) {
+        try {
+          const [siblings, crossSiblings] = await Promise.all([
+            props.lang === "jp"
+              ? getJapaneseSiblings(character, found.reading ?? found.hangul)
+              : props.lang === "cn"
+                ? getChineseSiblings(character, found.reading ?? found.hangul)
+                : getSiblings(character, found.hangul),
+            // Chinese words cross over to the Korean dictionary (the app's
+            // primary language); Korean and Japanese cross over to each
+            // other.
+            props.lang === "kr"
+              ? getJapaneseSiblingsForCharacter(character)
+              : getKoreanSiblingsForCharacter(character),
+          ]);
+          if (cancelled) {
+            return;
+          }
+          setCharacters((prev) =>
+            prev.map((detail) =>
+              detail.character === character
+                ? {
+                    ...detail,
+                    siblings: siblings,
+                    crossSiblings: crossSiblings,
+                  }
+                : detail
+            )
+          );
+        } catch (err) {
+          console.error(
+            "WordView: failed to load siblings for",
+            character,
+            err
+          );
+        }
+      }
+    };
+
     const load = async () => {
       try {
         const found =
@@ -235,51 +280,33 @@ export default function WordView(props: WordViewProps) {
         }
         setWord(found);
         if (found && found.hanja !== null) {
-          // The cognate lookup runs concurrently with the per-character
-          // sibling queries; both are independent dictionary reads.
-          const cognatesPromise = getCrossLanguageCognates(
-            props.lang,
-            found.hanja
-          );
-          const details: Array<CharacterDetail> = [];
-          for (const character of Array.from(found.hanja)) {
-            const [info, siblings, crossSiblings] = await Promise.all([
-              getHanjaReadingInfo(character),
-              props.lang === "jp"
-                ? getJapaneseSiblings(
-                    character,
-                    found.reading ?? found.hangul
-                  )
-                : props.lang === "cn"
-                  ? getChineseSiblings(
-                      character,
-                      found.reading ?? found.hangul
-                    )
-                  : getSiblings(character, found.hangul),
-              // Chinese words cross over to the Korean dictionary (the app's
-              // primary language); Korean and Japanese cross over to each
-              // other.
-              props.lang === "kr"
-                ? getJapaneseSiblingsForCharacter(character)
-                : getKoreanSiblingsForCharacter(character),
-            ]);
-            if (cancelled) {
-              return;
-            }
-            details.push({
-              character: character,
-              info: info,
-              siblings: siblings,
-              crossSiblings: crossSiblings,
-              crossLang: props.lang === "kr" ? "jp" : "kr",
-            });
-          }
-          const cognateWords = await cognatesPromise;
+          // First stage: the cheap reads — per-character reading info and
+          // the cross-language cognate — so the page renders immediately.
+          const [infos, cognateWords] = await Promise.all([
+            Promise.all(
+              Array.from(found.hanja).map((character) =>
+                getHanjaReadingInfo(character)
+              )
+            ),
+            getCrossLanguageCognates(props.lang, found.hanja),
+          ]);
           if (cancelled) {
             return;
           }
           setCognates(cognateWords);
-          setCharacters(details);
+          setCharacters(
+            Array.from(found.hanja).map((character, index) => ({
+              character: character,
+              info: infos[index],
+              // Siblings start empty and fill in during the second stage.
+              siblings: [],
+              crossSiblings: [],
+              crossLang: props.lang === "kr" ? "jp" : "kr",
+            }))
+          );
+          // The sibling queries run in the background and do not block the
+          // page render.
+          loadSiblings(found);
         }
         if (found) {
           // Deck state for the heading controls: whether the card already
