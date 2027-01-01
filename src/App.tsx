@@ -144,12 +144,14 @@ export default function App() {
               <Route path="kr/:hanjaHangul" element={<CardWrapper lang="kr" />} />
               <Route path="jp/:hanjaHangul" element={<CardWrapper lang="jp" />} />
               <Route path="cn/:hanjaHangul" element={<CardWrapper lang="cn" />} />
+              <Route path="vn/:hanjaHangul" element={<CardWrapper lang="vn" />} />
               <Route path=":hanjaHangul" element={<LegacyCardRedirect />} />
             </Route>
             <Route path="word">
               <Route path="jp/:word" element={<WordWrapper lang="jp" />} />
               <Route path="kr/:word" element={<WordWrapper lang="kr" />} />
               <Route path="cn/:word" element={<WordWrapper lang="cn" />} />
+              <Route path="vn/:word" element={<WordWrapper lang="vn" />} />
             </Route>
             <Route path="decks" element={<DecksView />} />
             <Route path="study">
@@ -226,7 +228,7 @@ function Layout() {
   );
 }
 
-function CardWrapper(props: { lang: "jp" | "kr" | "cn" }) {
+function CardWrapper(props: { lang: "jp" | "kr" | "cn" | "vn" }) {
   const { hanjaHangul } = useParams();
   if (hanjaHangul == undefined) {
     return (
@@ -258,7 +260,7 @@ function LegacyCardRedirect() {
   return <Navigate to={`/card/kr/${hanjaHangul}`} replace />;
 }
 
-function WordWrapper(props: { lang: "jp" | "kr" | "cn" }) {
+function WordWrapper(props: { lang: "jp" | "kr" | "cn" | "vn" }) {
   const { word } = useParams();
   if (word == undefined) {
     return (

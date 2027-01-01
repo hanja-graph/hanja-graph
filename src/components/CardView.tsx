@@ -6,6 +6,7 @@ import {
   getSiblings,
   getJapaneseSiblingsForCharacter,
   getChineseSiblingsForCharacter,
+  getVietnameseSiblingsForCharacter,
   getHanjaReadingInfo,
   StudyMode,
   Word,
@@ -218,8 +219,8 @@ export default class CardView extends React.Component<
       this.mounted && this.loadCounter === loadId;
     const queryData = async () => {
       try {
-        // Decks can mix Korean, Japanese, and Chinese words, so resolve the
-        // language from the word key rather than assuming Korean.
+        // Decks can mix Korean, Japanese, Chinese, and Vietnamese words, so
+        // resolve the language from the word key rather than assuming Korean.
         const word = await getWordInAnyLanguage(props.hanjaHangul);
         if (!word || !stillCurrent()) {
           return;
@@ -227,7 +228,8 @@ export default class CardView extends React.Component<
         // Phase 1: render the buttons immediately. Each character's sibling
         // and definition data loads in the background and replaces its
         // placeholder in place, so the card never blocks on the slow lookups.
-        const usesHeadword = word.isJapanese || word.isChinese;
+        const usesHeadword =
+          word.isJapanese || word.isChinese || word.isVietnamese;
         const chars =
           usesHeadword && word.hanja != null
             ? Array.from(word.hanja)
@@ -257,9 +259,9 @@ export default class CardView extends React.Component<
             return { siblings };
           });
         };
-        if (word.isChinese) {
-          // Chinese words are stored under both traditional and simplified
-          // heads; the card iterates the headword characters. A few heads
+        if (word.isChinese || word.isVietnamese) {
+          // Chinese and Vietnamese words are stored under their headword;
+          // the card iterates the headword characters. A few heads
           // are not CJK at all (e.g. "110", "3C") — those characters keep
           // their disabled placeholder instead of a sibling lookup.
           const head = word.hanja;
@@ -273,7 +275,9 @@ export default class CardView extends React.Component<
               continue;
             }
             const [siblings, readingInfo] = await Promise.all([
-              getChineseSiblingsForCharacter(ch),
+              word.isChinese
+                ? getChineseSiblingsForCharacter(ch)
+                : getVietnameseSiblingsForCharacter(ch),
               getHanjaReadingInfo(ch),
             ]);
             if (!stillCurrent()) {
@@ -392,12 +396,14 @@ export default class CardView extends React.Component<
     const rows = [];
     let extra = "";
     if (this.state.word) {
-      // Japanese and Chinese cards display one button per headword character
-      // (the reading is shown in the popup, not per-character); Korean cards
-      // display the hangul syllables. A word with no headword falls back to
-      // per-reading characters.
+      // Japanese, Chinese and Vietnamese cards display one button per
+      // headword character (the reading is shown in the popup, not
+      // per-character); Korean cards display the hangul syllables. A word
+      // with no headword falls back to per-reading characters.
       const usesHeadword =
-        this.state.word.isJapanese || this.state.word.isChinese;
+        this.state.word.isJapanese ||
+        this.state.word.isChinese ||
+        this.state.word.isVietnamese;
       const chars =
         usesHeadword && this.state.word.hanja != null
           ? Array.from(this.state.word.hanja)

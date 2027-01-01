@@ -17,6 +17,7 @@ const LANGUAGE_NAMES: Record<WordLanguage, string> = {
   kr: "Korean (한국어)",
   jp: "Japanese (日本語)",
   cn: "Chinese (中文)",
+  vn: "Vietnamese (Tiếng Việt)",
 };
 
 /**

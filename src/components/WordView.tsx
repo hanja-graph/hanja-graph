@@ -6,11 +6,13 @@ import {
   getWord,
   getJapaneseWord,
   getChineseWord,
+  getVietnameseWord,
   getHanjaReadingInfo,
   HanjaReadingInfo,
   getSiblings,
   getJapaneseSiblings,
   getChineseSiblings,
+  getVietnameseSiblings,
   getJapaneseSiblingsForCharacter,
   getKoreanSiblingsForCharacter,
   getChineseSiblingsForCharacter,
@@ -42,7 +44,8 @@ import { simplifiedChineseFor } from "../data/simplifiedChineseOverrides";
  *
  * `lang` selects the dictionary: "kr" looks the word up in `word_list`
  * (Korean), "jp" in `japanese_word_list` (Japanese), "cn" in
- * `chinese_word_list` (Chinese, CC-CEDICT). `word` is the word's
+ * `chinese_word_list` (Chinese, CC-CEDICT), "vn" in
+ * `vietnamese_word_list` (Vietnamese, tudien). `word` is the word's
  * `hanjaHangul` key (hanja + reading, or the reading alone for native-only
  * words).
  *
@@ -78,11 +81,17 @@ interface WordViewProps {
 
 /** English name of a language, for prose and labels. */
 const languageName = (lang: WordLanguage): string =>
-  lang === "jp" ? "Japanese" : lang === "cn" ? "Chinese" : "Korean";
+  lang === "jp"
+    ? "Japanese"
+    : lang === "cn"
+      ? "Chinese"
+      : lang === "vn"
+        ? "Vietnamese"
+        : "Korean";
 
 /** CJK-language name shown on the 言語 row. */
 const languageHanzi = (lang: WordLanguage): string =>
-  lang === "jp" ? "日本" : lang === "cn" ? "中文" : "韓";
+  lang === "jp" ? "日本" : lang === "cn" ? "中文" : lang === "vn" ? "越南" : "韓";
 
 /** How many sibling words are shown before the list collapses. */
 const SIBLINGS_COLLAPSED_COUNT = 3;
@@ -238,7 +247,12 @@ export default function WordView(props: WordViewProps) {
               ? getJapaneseSiblings(character, found.reading ?? found.hangul)
               : props.lang === "cn"
                 ? getChineseSiblings(character, found.reading ?? found.hangul)
-                : getSiblings(character, found.hangul),
+                : props.lang === "vn"
+                  ? getVietnameseSiblings(
+                      character,
+                      found.reading ?? found.hangul
+                    )
+                  : getSiblings(character, found.hangul),
             // Chinese words cross over to the Korean dictionary (the app's
             // primary language); Korean and Japanese cross over to each
             // other.
@@ -277,7 +291,9 @@ export default function WordView(props: WordViewProps) {
             ? await getJapaneseWord(props.word)
             : props.lang === "cn"
               ? await getChineseWord(props.word)
-              : await getWord(props.word);
+              : props.lang === "vn"
+                ? await getVietnameseWord(props.word)
+                : await getWord(props.word);
         if (cancelled) {
           return;
         }
@@ -359,7 +375,8 @@ export default function WordView(props: WordViewProps) {
     );
   }
 
-  const reading = word.isJapanese ? word.reading : word.hangul;
+  const reading =
+    word.isJapanese || word.isVietnamese ? word.reading : word.hangul;
 
   // Chinese headwords are stored in both scripts (traditional and
   // simplified), so a traditional headword has a simplified twin that is its
@@ -462,13 +479,13 @@ export default function WordView(props: WordViewProps) {
           {word.hanja !== null && reading ? " " : ""}
           {reading ?? ""}
         </h2>
-        {/* Japanese and Chinese words duplicate their reading (kana /
-            pinyin) into `hangul`, so the same deck flow works for all three
-            languages; the card view resolves the language from the word
-            key. The stacked-card button adds the word to the default deck
-            (solid green once the word is in any deck); the triple-dot
-            button opens the deck menu, where a deck can be picked (making
-            it the new default) or a new deck created. */}
+        {/* Japanese, Chinese and Vietnamese words duplicate their reading
+            (kana / pinyin / Hán-Việt) into `hangul`, so the same deck flow
+            works for all four languages; the card view resolves the language
+            from the word key. The stacked-card button adds the word to the
+            default deck (solid green once the word is in any deck); the
+            triple-dot button opens the deck menu, where a deck can be picked
+            (making it the new default) or a new deck created. */}
         <div className="deck-controls">
           <button
             className="deck-stack-button"
@@ -589,7 +606,13 @@ export default function WordView(props: WordViewProps) {
           )}
           <tr>
             <td className="label">
-              {word.isJapanese ? "よみ" : word.isChinese ? "拼音" : "한글"}
+              {word.isJapanese
+                ? "よみ"
+                : word.isChinese
+                  ? "拼音"
+                  : word.isVietnamese
+                    ? "漢越"
+                    : "한글"}
             </td>
             <td>{reading}</td>
           </tr>
@@ -599,7 +622,10 @@ export default function WordView(props: WordViewProps) {
               <td>
                 <Link to={`/word/${cognate.lang}/${cognate.hanjaHangul}`}>
                   {cognate.hanja ?? ""}{" "}
-                  {cognate.isJapanese ? cognate.reading : cognate.hangul} —{" "}
+                  {cognate.isJapanese || cognate.isVietnamese
+                    ? cognate.reading
+                    : cognate.hangul}{" "}
+                  —{" "}
                   {cognate.english}
                 </Link>
               </td>

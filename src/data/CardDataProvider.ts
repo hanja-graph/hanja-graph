@@ -10,6 +10,7 @@ import {
 import wordListScheme from "../assets//schemas/word_list.sql?raw";
 import japaneseWordListSchema from "../assets//schemas/japanese_word_list.sql?raw";
 import chineseWordListSchema from "../assets//schemas/chinese_word_list.sql?raw";
+import vietnameseWordListSchema from "../assets//schemas/vietnamese_word_list.sql?raw";
 import hanjaReadingsSchema from "../assets//schemas/hanja_readings.sql?raw";
 
 
@@ -47,6 +48,11 @@ import {
   CHINESE_WORD_LIST_SOURCES,
   CHINESE_WORD_LIST_SOURCE_RANK_SQL,
 } from "./chineseWordListSource.js";
+import {
+  getVietnameseWordListSeeds,
+  VIETNAMESE_WORD_LIST_SOURCES,
+  VIETNAMESE_WORD_LIST_SOURCE_RANK_SQL,
+} from "./vietnameseWordListSource.js";
 import { KANJI_VARIANT_PAIRS } from "./kanjiVariantMap.js";
 
 /**
@@ -191,7 +197,8 @@ export const initializeAndSeedDictionary = async (
   const totalSteps =
     6 +
     (enabledLanguages.includes("jp") ? 1 : 0) +
-    (enabledLanguages.includes("cn") ? 1 : 0);
+    (enabledLanguages.includes("cn") ? 1 : 0) +
+    (enabledLanguages.includes("vn") ? 1 : 0);
   let step = 0;
   const report = (label: string, seeding: boolean) => {
     step += 1;
@@ -267,6 +274,11 @@ export const initializeAndSeedDictionary = async (
   if (enabledLanguages.includes("cn")) {
     console.log("Seeding Chinese words.");
     await seedChineseWordList((seeding) => report("Chinese words", seeding));
+  }
+
+  if (enabledLanguages.includes("vn")) {
+    console.log("Seeding Vietnamese words.");
+    await seedVietnameseWordList((seeding) => report("Vietnamese words", seeding));
   }
 
   console.log("Seeding tags.");
@@ -525,6 +537,25 @@ async function seedChineseWordList(
   );
 }
 
+async function seedVietnameseWordList(
+  onProbe?: (seeding: boolean) => void
+): Promise<void> {
+  // The table is new, so there is no legacy variant to migrate: loadTable's
+  // probe seeds it on first run and leaves it untouched afterwards.
+  const vietnameseWordListSeeds = await getVietnameseWordListSeeds();
+  console.log(
+    `Seeding vietnamese_word_list from ${vietnameseWordListSeeds
+      .map((s) => s.source)
+      .join(", ")}.`
+  );
+  await loadTable(
+    vietnameseWordListSchema,
+    vietnameseWordListSeeds.map((seed) => seed.sql),
+    "SELECT * FROM vietnamese_word_list LIMIT 1;",
+    onProbe
+  );
+}
+
 function assertCharacter(maybeCharacter: string) {
   if (maybeCharacter.length != 1) {
     throw new Error("Is not a character");
@@ -545,10 +576,11 @@ export interface WordGloss {
  * Which dictionary a word came from. Korean words carry their reading in
  * `hangul` with `language` undefined; Japanese words carry kana in
  * `reading`/`hangul` and pass "jp"; Chinese words carry pinyin in
- * `reading`/`hangul` and pass "cn". Without the explicit discriminator,
- * `reading !== undefined` would classify pinyin as kana.
+ * `reading`/`hangul` and pass "cn"; Vietnamese words carry Hán-Việt
+ * readings in `reading`/`hangul` and pass "vn". Without the explicit
+ * discriminator, `reading !== undefined` would classify pinyin as kana.
  */
-export type WordLanguage = "kr" | "jp" | "cn";
+export type WordLanguage = "kr" | "jp" | "cn" | "vn";
 
 export class Word {
   constructor(
@@ -588,6 +620,10 @@ export class Word {
     return this.language === "cn";
   }
 
+  public get isVietnamese(): boolean {
+    return this.language === "vn";
+  }
+
   /** The two-letter route segment for this word's language. */
   public get lang(): WordLanguage {
     return this.language ?? "kr";
@@ -613,7 +649,9 @@ export class Word {
       ? JAPANESE_WORD_LIST_SOURCES
       : this.isChinese
         ? CHINESE_WORD_LIST_SOURCES
-        : WORD_LIST_SOURCES;
+        : this.isVietnamese
+          ? VIETNAMESE_WORD_LIST_SOURCES
+          : WORD_LIST_SOURCES;
     return sourceRankIn(sources, this.source);
   }
 }
@@ -813,6 +851,23 @@ export const unpackChineseWordsFromQuery = (queryResult: QueryResponse) =>
     (source) => sourceRankIn(CHINESE_WORD_LIST_SOURCES, source)
   );
 
+export const unpackVietnameseWordsFromQuery = (queryResult: QueryResponse) =>
+  unpackWordValues(
+    queryResult,
+    ({ hanja, script, english, priority, source, glosses }) =>
+      new Word(
+        hanja,
+        script,
+        english,
+        script,
+        priority,
+        source,
+        glosses,
+        "vn"
+      ),
+    (source) => sourceRankIn(VIETNAMESE_WORD_LIST_SOURCES, source)
+  );
+
 export class Deck {
   constructor(readonly name: string) {}
 }
@@ -992,6 +1047,24 @@ export async function getChineseWord(
 }
 
 /**
+ * Single-word lookup for Vietnamese vocabulary, mirroring `getChineseWord`.
+ * Vietnamese words live in `vietnamese_word_list` keyed on (hanja, reading);
+ * each entry is stored once per headword with its Hán-Việt reading, so the
+ * lookup key is the word's `hanjaHangul` (hanja + reading).
+ */
+export async function getVietnameseWord(
+  hanjaHangul: string
+): Promise<Word | undefined> {
+  const query = `SELECT hanja, reading, english, priority, source
+    FROM vietnamese_word_list
+    WHERE hanja || reading = '${hanjaHangul}' OR hanja IS NULL AND reading = '${hanjaHangul}'
+    ORDER BY ${VIETNAMESE_WORD_LIST_SOURCE_RANK_SQL};`;
+  const queryResult = await cachedSeedQuery(query);
+  const results = unpackVietnameseWordsFromQuery(queryResult);
+  return results[0];
+}
+
+/**
  * Word lookup that searches every dictionary. Card keys (hanja + reading)
  * are unambiguous — Korean hangul, Japanese kana, and Chinese pinyin occupy
  * disjoint character ranges, so a key can only ever exist in one dictionary
@@ -1010,7 +1083,11 @@ export async function getWordInAnyLanguage(
   if (japanese !== undefined) {
     return japanese;
   }
-  return getChineseWord(hanjaHangul);
+  const chinese = await getChineseWord(hanjaHangul);
+  if (chinese !== undefined) {
+    return chinese;
+  }
+  return getVietnameseWord(hanjaHangul);
 }
 
 /**
@@ -1214,6 +1291,48 @@ export async function getChineseSiblingsForCharacter(
 }
 
 /**
+ * Words sharing a character in `vietnamese_word_list`, mirroring
+ * `getChineseSiblings`. No priority clause: the seed carries no frequency
+ * data, so every row's priority is NULL.
+ */
+export async function getVietnameseSiblings(
+  hanja: string | null,
+  reading: string
+): Promise<Array<Word>> {
+  if (hanja == null) {
+    return [];
+  }
+  assertCharacter(hanja);
+  const query = `
+  SELECT hanja, reading, english, priority, source
+    FROM vietnamese_word_list
+  WHERE hanja LIKE '%${hanja}%' AND reading != '${reading}'
+  ORDER BY ${VIETNAMESE_WORD_LIST_SOURCE_RANK_SQL}, length(reading) LIMIT 30;`;
+  const queryResult = await cachedSeedQuery(query);
+  return unpackVietnameseWordsFromQuery(queryResult);
+}
+
+/**
+ * Words sharing a character in `vietnamese_word_list`, with the same
+ * cross-script variant expansion as the other sibling lookups: a query in one
+ * script still reaches rows stored under the other. Used by the Korean,
+ * Japanese, and Chinese word views so Vietnamese siblings appear alongside
+ * theirs.
+ */
+export async function getVietnameseSiblingsForCharacter(
+  hanja: string
+): Promise<Array<Word>> {
+  assertCharacter(hanja);
+  const query = `
+  SELECT hanja, reading, english, priority, source
+    FROM vietnamese_word_list
+   WHERE ${getKanjiVariantLikeClauses(hanja)}
+   ORDER BY ${VIETNAMESE_WORD_LIST_SOURCE_RANK_SQL}, length(reading) LIMIT 30;`;
+  const queryResult = await cachedSeedQuery(query);
+  return unpackVietnameseWordsFromQuery(queryResult);
+}
+
+/**
  * The best cognate for one exact hanja form in one target dictionary: the
  * word written with the same hanja, converted to the target script
  * (shinjitai ↔ traditional). Matching is on the exact hanja string (after
@@ -1243,13 +1362,22 @@ async function findCognateIn(
     const queryResult = await cachedSeedQuery(query);
     return unpackJapaneseWordsFromQuery(queryResult)[0];
   }
+  if (lang === "cn") {
+    const query = `
+    SELECT hanja, reading, english, priority, source
+      FROM chinese_word_list
+     WHERE hanja = '${hanja}'
+     ORDER BY ${CHINESE_WORD_LIST_SOURCE_RANK_SQL}, length(reading) LIMIT 1;`;
+    const queryResult = await cachedSeedQuery(query);
+    return unpackChineseWordsFromQuery(queryResult)[0];
+  }
   const query = `
   SELECT hanja, reading, english, priority, source
-    FROM chinese_word_list
+    FROM vietnamese_word_list
    WHERE hanja = '${hanja}'
-   ORDER BY ${CHINESE_WORD_LIST_SOURCE_RANK_SQL}, length(reading) LIMIT 1;`;
+   ORDER BY ${VIETNAMESE_WORD_LIST_SOURCE_RANK_SQL}, length(reading) LIMIT 1;`;
   const queryResult = await cachedSeedQuery(query);
-  return unpackChineseWordsFromQuery(queryResult)[0];
+  return unpackVietnameseWordsFromQuery(queryResult)[0];
 }
 
 /**
@@ -1273,7 +1401,13 @@ export async function getCrossLanguageCognates(
   const candidates =
     variantHanja === hanja ? [hanja] : [hanja, variantHanja];
   const otherLangs: Array<WordLanguage> =
-    lang === "kr" ? ["jp", "cn"] : lang === "jp" ? ["kr", "cn"] : ["kr", "jp"];
+    lang === "kr"
+      ? ["jp", "cn", "vn"]
+      : lang === "jp"
+        ? ["kr", "cn", "vn"]
+        : lang === "cn"
+          ? ["kr", "jp", "vn"]
+          : ["kr", "jp", "cn"];
   const cognates: Array<Word> = [];
   for (const other of otherLangs) {
     for (const candidate of candidates) {
@@ -1395,6 +1529,42 @@ export async function searchChineseWordWithEnglish(
   return unpackChineseWordsFromQuery(results);
 }
 
+export async function searchVietnameseWordWithHanja(
+  searchQuery: string
+): Promise<Array<Word>> {
+  const query = `
+  SELECT hanja, reading, english, priority, source
+  FROM vietnamese_word_list
+  WHERE hanja LIKE '%${searchQuery}%'
+  ORDER BY ${VIETNAMESE_WORD_LIST_SOURCE_RANK_SQL};`;
+  const results = await queryDictionary(query);
+  return unpackVietnameseWordsFromQuery(results);
+}
+
+export async function searchVietnameseWordWithReading(
+  searchQuery: string
+): Promise<Array<Word>> {
+  const query = `
+  SELECT hanja, reading, english, priority, source
+  FROM vietnamese_word_list
+  WHERE reading LIKE '%${searchQuery}%'
+  ORDER BY ${VIETNAMESE_WORD_LIST_SOURCE_RANK_SQL};`;
+  const results = await queryDictionary(query);
+  return unpackVietnameseWordsFromQuery(results);
+}
+
+export async function searchVietnameseWordWithEnglish(
+  searchQuery: string
+): Promise<Array<Word>> {
+  const query = `
+  SELECT hanja, reading, english, priority, source
+  FROM vietnamese_word_list
+  WHERE english LIKE '%${searchQuery}%'
+  ORDER BY ${VIETNAMESE_WORD_LIST_SOURCE_RANK_SQL};`;
+  const results = await queryDictionary(query);
+  return unpackVietnameseWordsFromQuery(results);
+}
+
 /**
  * Bidirectional lookup built from the generated OpenCC pairs in
  * kanjiVariantMap.ts: Japanese shinjitai (e.g. 国) ↔ traditional hanja
@@ -1486,6 +1656,12 @@ export async function fuzzySearch(searchQuery: string): Promise<Array<Word>> {
     words = words.concat(await searchChineseWordWithReading(searchQuery));
     words = words.concat(await searchChineseWordWithEnglish(searchQuery));
   }
+  // Vietnamese words match on their hanja headword and Hán-Việt reading.
+  if (enabledLanguages.includes("vn")) {
+    words = words.concat(await searchVietnameseWordWithHanja(searchQuery));
+    words = words.concat(await searchVietnameseWordWithReading(searchQuery));
+    words = words.concat(await searchVietnameseWordWithEnglish(searchQuery));
+  }
   const mappedQuery = mapKanjiVariants(searchQuery);
   if (mappedQuery !== searchQuery) {
     // Additionally search using the variant-mapped query so that e.g. a
@@ -1505,6 +1681,12 @@ export async function fuzzySearch(searchQuery: string): Promise<Array<Word>> {
       words = words.concat(await searchChineseWordWithReading(mappedQuery));
       words = words.concat(await searchChineseWordWithEnglish(mappedQuery));
     }
+    if (enabledLanguages.includes("vn")) {
+      words = words.concat(await searchVietnameseWordWithHanja(mappedQuery));
+      words = words
+        .concat(await searchVietnameseWordWithReading(mappedQuery));
+      words = words.concat(await searchVietnameseWordWithEnglish(mappedQuery));
+    }
   }
   if (containsHangul(searchQuery)) {
     // Hangul queries never match Japanese or Chinese rows directly (they
@@ -1522,6 +1704,9 @@ export async function fuzzySearch(searchQuery: string): Promise<Array<Word>> {
           }
           if (enabledLanguages.includes("cn")) {
             words = words.concat(await searchChineseWordWithHanja(variant));
+          }
+          if (enabledLanguages.includes("vn")) {
+            words = words.concat(await searchVietnameseWordWithHanja(variant));
           }
         }
       }
@@ -1674,16 +1859,18 @@ export const SUPPORTED_LANGUAGES: ReadonlyArray<WordLanguage> = [
   "kr",
   "jp",
   "cn",
+  "vn",
 ];
 
 /** Enabled languages on a fresh install: Korean only. */
 export const DEFAULT_ENABLED_LANGUAGES: ReadonlyArray<WordLanguage> = ["kr"];
 
-/** Default search ordering: Korean, then Japanese, then Chinese. */
+/** Default search ordering: Korean, Japanese, Chinese, Vietnamese. */
 export const DEFAULT_LANGUAGE_PRIORITY: ReadonlyArray<WordLanguage> = [
   "kr",
   "jp",
   "cn",
+  "vn",
 ];
 
 /**
@@ -1705,7 +1892,7 @@ const parseLanguageSetting = (
       if (Array.isArray(value)) {
         parsed = value.filter(
           (lang): lang is WordLanguage =>
-            lang === "kr" || lang === "jp" || lang === "cn"
+            lang === "kr" || lang === "jp" || lang === "cn" || lang === "vn"
         );
       }
     } catch {
@@ -1780,6 +1967,9 @@ export async function setEnabledLanguages(
   }
   if (languages.includes("cn") && !previous.includes("cn")) {
     await seedChineseWordList();
+  }
+  if (languages.includes("vn") && !previous.includes("vn")) {
+    await seedVietnameseWordList();
   }
   const value = JSON.stringify([...languages]);
   const res = await queryDictionary(

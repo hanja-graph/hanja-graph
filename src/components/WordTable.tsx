@@ -8,23 +8,23 @@ const hanjaChars = /[\u4E00-\u9FFF]/;
  * The three display columns for a word, shared by the search results and
  * the deck browser:
  *
- * - 漢字: Japanese and Chinese words always carry their headword in
- *   `hanja`; Korean words may not have one at all, in which case the
- *   hangul column's hanja characters (if any) stand in.
+ * - 漢字: Japanese, Chinese and Vietnamese words always carry their
+ *   headword in `hanja`; Korean words may not have one at all, in which
+ *   case the hangul column's hanja characters (if any) stand in.
  * - 読: merges the former hangul and kana columns: Japanese words show
- *   their kana reading, Chinese words show their pinyin, Korean words
- *   show their hangul (blank when it is really hanja, which the 漢字
- *   column already displays).
+ *   their kana reading, Chinese words show their pinyin, Vietnamese words
+ *   show their Hán-Việt reading, Korean words show their hangul (blank
+ *   when it is really hanja, which the 漢字 column already displays).
  * - English: the gloss.
  */
 function displayColumns(word: Word): Array<string | null> {
   const hasHanjaInHangul = hanjaChars.test(word.hangul);
   const displayHanja =
-    word.isJapanese || word.isChinese
+    word.isJapanese || word.isChinese || word.isVietnamese
       ? word.hanja
       : word.hanja ?? (hasHanjaInHangul ? word.hangul : null);
   const displayReading =
-    word.isJapanese || word.isChinese
+    word.isJapanese || word.isChinese || word.isVietnamese
       ? word.reading ?? ""
       : word.hanja
         ? word.hangul

@@ -95,13 +95,21 @@ export default function About() {
           <a href="https://www.mdbg.net/chinese/dictionary">CC-CEDICT</a>{" "}
           (retrieved December 31, 2026), a Chinese–English dictionary with
           pinyin readings, licensed under CC BY-SA 4.0. The source of the
-          Chinese word list and of the traditional↔simplified character map.
+          Chinese word list, of the English glosses on the Vietnamese word
+          list, and of the traditional↔simplified character map.
+        </li>
+        <li>
+          <a href="https://github.com/catusf/tudien">tudien</a> (retrieved
+          January 2, 2027), the Trung-Việt β (small) Chinese–Vietnamese
+          dictionary, dedicated to the public domain under CC0. The source of
+          the Vietnamese word list.
         </li>
         <li>
           <a href="https://www.unicode.org/charts/unihan.html">Unihan</a>{" "}
           (retrieved December 13, 2026), per-character data from The Unicode
           Consortium — the Korean hangul, Japanese and Chinese Mandarin
-          readings shown on word pages — licensed under the{" "}
+          readings and the Vietnamese Hán-Việt readings shown on word pages —
+          licensed under the{" "}
           <a href="https://www.unicode.org/license.txt">Unihan license</a>.
         </li>
         <li>
