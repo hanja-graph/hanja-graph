@@ -2,6 +2,8 @@ import React from "react";
 
 import {
   DeckReviewManifest,
+  DEFAULT_DESIRED_RETENTION,
+  getDesiredRetention,
   getPracticeTextInput,
   getReviewBatch,
   getScratchpadOpen,
@@ -13,7 +15,13 @@ import {
 import CardView from "./CardView";
 import WordView from "./WordView";
 
-import { Rating, State, reviewCard } from "../scheduler/FSRS";
+import {
+  FSRSParameters,
+  Rating,
+  State,
+  defaultParameters,
+  reviewCard,
+} from "../scheduler/FSRS";
 
 class StudyViewProps {
   constructor(
@@ -51,7 +59,11 @@ export class StudyViewState {
     // Practice mode only: the text box contents. Held in component state
     // (like the scratch pad's strokes) so switching between the two inputs
     // preserves both; it clears on every rating, like the pad.
-    readonly practiceText: string = ""
+    readonly practiceText: string = "",
+    // The scheduler parameters used for ratings. Only the desired
+    // retention differs from the reference defaults, and only because the
+    // settings page exposes that knob (see getDesiredRetention).
+    readonly fsrsParams: FSRSParameters = defaultParameters()
   ) {}
 }
 
@@ -129,6 +141,17 @@ export default class StudyView extends React.Component<
           console.error("Failed to load practice input setting:", err)
         );
     }
+    // The scheduler's desired retention is a global setting; ratings use
+    // whatever the settings page last stored (the default 0.9 otherwise).
+    getDesiredRetention()
+      .then((retention) =>
+        this.setState({
+          fsrsParams: { ...defaultParameters(), desiredRetention: retention },
+        })
+      )
+      .catch((err) =>
+        console.error("Failed to load retention setting:", err)
+      );
   }
 
   componentDidUpdate(
@@ -502,7 +525,11 @@ export default class StudyView extends React.Component<
     const queue = [...this.state.queue];
     const cardIdx = queue[0];
     const entry = deck.reviewState[cardIdx];
-    const reviewed = reviewCard(rating, entry.cardReviewState);
+    const reviewed = reviewCard(
+      rating,
+      entry.cardReviewState,
+      this.state.fsrsParams
+    );
     entry.cardReviewState = reviewed;
     // Update database with the new card state.
     postReview(entry.word.hanja, entry.word.hangul, reviewed, this.props.mode);

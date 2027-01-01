@@ -1608,6 +1608,41 @@ export async function setPracticeTextInput(on: boolean): Promise<void> {
   }
 }
 
+/**
+ * The FSRS default-retention knob, exposed on the settings page. The
+ * scheduler's other parameters (weights, learning steps, fuzz) stay at
+ * their reference defaults; retention is the one value users legitimately
+ * tune. Persisted in the settings table; defaults to 0.9, the same value
+ * FSRS ships by default.
+ */
+export const DEFAULT_DESIRED_RETENTION = 0.9;
+
+export async function getDesiredRetention(): Promise<number> {
+  const res = await queryDictionary(
+    "SELECT value FROM settings WHERE key = 'desired_retention';"
+  );
+  if (res.error !== undefined) {
+    throw new Error(res.error);
+  }
+  const row = res.values?.[0];
+  const parsed = typeof row?.[0] === "string" ? Number(row[0]) : NaN;
+  // Guard against a corrupt or out-of-range stored value: FSRS requires
+  // retention in (0, 1).
+  return Number.isFinite(parsed) && parsed > 0 && parsed < 1
+    ? parsed
+    : DEFAULT_DESIRED_RETENTION;
+}
+
+export async function setDesiredRetention(retention: number): Promise<void> {
+  const res = await queryDictionary(
+    `INSERT INTO settings(key, value) VALUES ('desired_retention', '${retention}')
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value;`
+  );
+  if (res.error !== undefined) {
+    throw new Error(res.error);
+  }
+}
+
 /** Every language the app supports, in canonical order. */
 export const SUPPORTED_LANGUAGES: ReadonlyArray<WordLanguage> = [
   "kr",

@@ -1,8 +1,11 @@
 import { useEffect, useState } from "react";
 import {
+  DEFAULT_DESIRED_RETENTION,
   SUPPORTED_LANGUAGES,
   WordLanguage,
+  getDesiredRetention,
   getEnabledLanguages,
+  setDesiredRetention,
   setEnabledLanguages,
   getLanguagePriority,
   setLanguagePriority,
@@ -34,15 +37,30 @@ export default function SettingsView() {
   // seeds its whole word list, which can take a few seconds.
   const [busyMessage, setBusyMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // The FSRS desired-retention knob (null until loaded).
+  const [retention, setRetention] = useState<number | null>(null);
 
   useEffect(() => {
-    Promise.all([getEnabledLanguages(), getLanguagePriority()]).then(
-      ([enabled, priority]) => {
-        setEnabled(enabled);
-        setPriority(priority);
-      }
-    );
+    Promise.all([
+      getEnabledLanguages(),
+      getLanguagePriority(),
+      getDesiredRetention(),
+    ]).then(([enabled, priority, retention]) => {
+      setEnabled(enabled);
+      setPriority(priority);
+      setRetention(retention);
+    });
   }, []);
+
+  const changeRetention = async (value: number) => {
+    setRetention(value);
+    setError(null);
+    try {
+      await setDesiredRetention(value);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  };
 
   const toggleLanguage = async (lang: WordLanguage, checked: boolean) => {
     if (enabledLanguages === null || languagePriority === null) {
@@ -92,7 +110,11 @@ export default function SettingsView() {
     }
   };
 
-  if (enabledLanguages === null || languagePriority === null) {
+  if (
+    enabledLanguages === null ||
+    languagePriority === null ||
+    retention === null
+  ) {
     return <div>Loading settings…</div>;
   }
 
@@ -163,6 +185,29 @@ export default function SettingsView() {
           </li>
         ))}
       </ol>
+      <h3>Spaced repetition</h3>
+      <p>
+        Cards are scheduled with the FSRS algorithm. Desired retention is how
+        confident you want to be that you will still remember a card when it
+        becomes due: lower values show each card less often (and forget more
+        of them), higher values show cards more often. The default of{" "}
+        {DEFAULT_DESIRED_RETENTION} is the value FSRS ships with.
+      </p>
+      <p>
+        <label htmlFor="desired-retention">
+          Desired retention: {(retention * 100).toFixed(0)}%
+        </label>
+        <br />
+        <input
+          id="desired-retention"
+          type="range"
+          min={0.7}
+          max={0.97}
+          step={0.01}
+          value={retention}
+          onChange={(e) => changeRetention(Number(e.target.value))}
+        />
+      </p>
       {busyMessage !== null && <p className="settings-status">{busyMessage}</p>}
       {error !== null && <p className="settings-error">{error}</p>}
       <hr />
