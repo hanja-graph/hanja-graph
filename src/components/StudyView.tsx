@@ -25,8 +25,8 @@ export class StudyViewState {
     // show a loading state instead of the misleading "finished" message.
     readonly loaded: boolean = false,
     readonly error?: string,
-    // True while the scratch pad (stylus drawing surface) is open in place
-    // of the card. The pad is a per-session scratch space: it clears on
+    // True while the scratch pad (stylus drawing surface) is open below the
+    // rating buttons. The pad is a per-session scratch space: it clears on
     // every rating, but stays open until the pen button is tapped again.
     readonly scratchpad: boolean = false
   ) {}
@@ -274,35 +274,17 @@ export default class StudyView extends React.Component<
     const scratchpad = this.state.scratchpad;
     return (
       <div className="study-root">
-        <div className="study-card-area">
-          <CardView hanjaHangul={entry.word.hanjaHangul}></CardView>
-          {scratchpad ? (
-            <canvas
-              className="study-canvas"
-              ref={this.canvasRef}
-              onPointerDown={this.onPointerDown}
-              onPointerMove={this.onPointerMove}
-              onPointerUp={this.onPointerEnd}
-              onPointerCancel={this.onPointerEnd}
-            />
-          ) : null}
-          {scratchpad ? (
-            <button
-              className="study-eraser"
-              title="Clear the scratch pad"
-              onClick={this.clearScratchpad.bind(this)}
-            >
-              🧽
-            </button>
-          ) : (
-            <Link
-              className="study-word-link"
-              title="Word info"
-              to={`/word/${entry.word.lang}/${entry.word.hanjaHangul}`}
-            >
-              📖
-            </Link>
-          )}
+        {/* Corner controls: the word-info link and the pen toggle live
+            together in the upper-right corner and never move between the
+            two layouts. */}
+        <div className="study-corner">
+          <Link
+            className="study-word-link"
+            title="Word info"
+            to={`/word/${entry.word.lang}/${entry.word.hanjaHangul}`}
+          >
+            📖
+          </Link>
           <button
             className="study-pen"
             title={scratchpad ? "Close the scratch pad" : "Open the scratch pad"}
@@ -310,6 +292,9 @@ export default class StudyView extends React.Component<
           >
             🖊️
           </button>
+        </div>
+        <div className="study-card-area">
+          <CardView hanjaHangul={entry.word.hanjaHangul}></CardView>
         </div>
         <div className={scratchpad ? "study-ratings scratchpad" : "study-ratings"}>
           <button className="again" onClick={this.onRate.bind(this, Rating.Again)}>
@@ -325,6 +310,25 @@ export default class StudyView extends React.Component<
             Easy
           </button>
         </div>
+        {scratchpad ? (
+          <div className="study-canvas-wrap">
+            <canvas
+              className="study-canvas"
+              ref={this.canvasRef}
+              onPointerDown={this.onPointerDown}
+              onPointerMove={this.onPointerMove}
+              onPointerUp={this.onPointerEnd}
+              onPointerCancel={this.onPointerEnd}
+            />
+            <button
+              className="study-eraser"
+              title="Clear the scratch pad"
+              onClick={this.clearScratchpad.bind(this)}
+            >
+              🧽
+            </button>
+          </div>
+        ) : null}
       </div>
     );
   }

@@ -274,17 +274,22 @@ body:has(.study-root) {
   overflow: hidden;
 }
 
-/* The card sits in the remaining space above the rating buttons. Its
-   content is small, so it is clipped rather than scrolled. */
+/* The word card is a compact strip at the very top of the screen. Its
+   content is small, so it is clipped rather than scrolled. The right
+   padding keeps the word clear of the corner controls. */
 .study-card-area {
-  position: relative;
-  flex: 1;
-  min-height: 0;
+  flex: 0 0 auto;
   overflow: hidden;
-  padding: 8px;
+  padding: 8px 80px 8px 8px;
 }
 
-/* Scratch pad: covers the card area while the pen mode is open. */
+/* Scratch pad: the drawing surface at the bottom of the device. */
+.study-canvas-wrap {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  margin: 0 6px calc(6px + env(safe-area-inset-bottom, 0px));
+}
 .study-canvas {
   position: absolute;
   inset: 0;
@@ -294,15 +299,23 @@ body:has(.study-root) {
   touch-action: none;
 }
 
-/* Small floating controls pinned to the card area corners. */
+/* Corner controls: the word-info link and the pen toggle live together in
+   the upper-right corner and never move between the two layouts. */
+.study-corner {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 2;
+  display: flex;
+  gap: 6px;
+}
+/* Small floating controls: the two corner buttons and the canvas eraser. */
 .study-eraser,
 .study-word-link,
 .study-pen {
-  position: absolute;
-  z-index: 1;
-  width: 2.6em;
-  height: 2.6em;
-  font-size: 1.2em;
+  width: 1.7em;
+  height: 1.7em;
+  font-size: 0.95em;
   line-height: 1;
   padding: 0;
   border: 1px solid var(--border);
@@ -315,25 +328,22 @@ body:has(.study-root) {
   justify-content: center;
 }
 .study-eraser {
+  position: absolute;
   top: 8px;
   right: 8px;
-}
-.study-word-link {
-  right: 8px;
-  top: 50%;
-  transform: translateY(-50%);
-}
-.study-pen {
-  right: 8px;
-  bottom: 8px;
+  z-index: 1;
 }
 
-/* Rating buttons fill the bottom half of the screen. The extra bottom
-   padding keeps them clear of the home-indicator / swipe-gesture zone. */
+/* Rating buttons form a vertical column (Again at the top, Easy at the
+   bottom) that fills the middle of the screen, reachable by either hand.
+   The extra bottom padding keeps them clear of the home-indicator /
+   swipe-gesture zone. */
 .study-ratings {
-  flex: 0 0 50%;
+  flex: 1 1 auto;
+  min-height: 0;
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: 1fr;
+  grid-auto-rows: 1fr;
   gap: 6px;
   padding: 6px 6px calc(6px + env(safe-area-inset-bottom, 0px));
   box-sizing: border-box;
@@ -368,9 +378,10 @@ body:has(.study-root) {
   border-color: #2f6fce;
 }
 
-/* With the scratch pad open the card keeps all the space above and the
-   ratings collapse into a single horizontal row at the bottom. */
+/* With the scratch pad open the ratings collapse into a single horizontal
+   row just below the word, and the drawing surface takes the bottom. */
 .study-ratings.scratchpad {
   flex: 0 0 auto;
   grid-template-columns: repeat(4, 1fr);
+  grid-auto-rows: auto;
 }
