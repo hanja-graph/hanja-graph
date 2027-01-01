@@ -67,6 +67,13 @@ export default class StudyView extends React.Component<
   // stamped before this one belong to the previous stroke and are ignored.
   private strokeStartStamp: number | null = null;
   private resizeObserver: ResizeObserver | null = null;
+  // The canvas element that has been sized, observed and guarded. Keyed off
+  // the element rather than the scratchpad flag because the two async loads
+  // in componentDidMount (deck batch, scratchpad setting) can resolve in
+  // either order: if the setting wins, the flag flips while the canvas is
+  // not yet mounted, and the canvas must still be initialized when the deck
+  // arrives and it appears.
+  private sizedCanvas: HTMLCanvasElement | null = null;
 
   constructor(props: StudyViewProps) {
     super(props);
@@ -98,19 +105,28 @@ export default class StudyView extends React.Component<
 
   componentDidUpdate(
     _prevProps: StudyViewProps,
-    prevState: StudyViewState
+    _prevState: StudyViewState
   ) {
-    if (!prevState.scratchpad && this.state.scratchpad) {
-      // The canvas has just mounted: size its backing store to the display
-      // and keep it in sync with container resizes (rotation, split view).
+    const canvas = this.canvasRef.current;
+    if (canvas && canvas !== this.sizedCanvas) {
+      // A canvas has just mounted (or been replaced): size its backing
+      // store to the display and keep it in sync with container resizes
+      // (rotation, split view).
+      this.sizedCanvas = canvas;
       this.resizeCanvas();
-      if (typeof ResizeObserver !== "undefined" && this.canvasRef.current) {
+      if (typeof ResizeObserver !== "undefined") {
+        this.resizeObserver?.disconnect();
         this.resizeObserver = new ResizeObserver(() => this.resizeCanvas());
-        this.resizeObserver.observe(this.canvasRef.current);
+        this.resizeObserver.observe(canvas);
       }
-      if (this.canvasRef.current) {
-        this.attachTouchGuard(this.canvasRef.current);
-      }
+      this.attachTouchGuard(canvas);
+    } else if (!canvas && this.sizedCanvas) {
+      // The pad closed and its canvas unmounted: drop everything that was
+      // wired to the old element.
+      this.resizeObserver?.disconnect();
+      this.resizeObserver = null;
+      this.sizedCanvas = null;
+      this.detachTouchGuard();
     }
   }
 
