@@ -41,6 +41,11 @@ targets:
         # settings. Set via build settings rather than xcodegen's `info:`
         # key, which rewrites the file and drops unknown keys.
         INFOPLIST_FILE: HanjaGraph/Info.plist
+        # iCloud Documents storage entitlement (ubiquity container for the
+        # export/import sync file). Requires a paid team + App ID with the
+        # iCloud capability; on the simulator the container is unavailable and
+        # the Swift bridge no-ops gracefully.
+        CODE_SIGN_ENTITLEMENTS: HanjaGraph/HanjaGraph.entitlements
         MARKETING_VERSION: "1.0"
         CURRENT_PROJECT_VERSION: "1"
         PRODUCT_BUNDLE_IDENTIFIER: com.stalbaum.hanjagraph
