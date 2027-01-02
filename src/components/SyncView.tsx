@@ -3,6 +3,10 @@ import {
   importUserDataDump,
   validateUserDataDump,
 } from "../data/CardDataProvider";
+import {
+  isNativeBridgeAvailable,
+  shareDataAsFile,
+} from "../db/SwiftQueryProvider";
 import { Component } from "react";
 
 class SyncViewProps {}
@@ -23,6 +27,12 @@ export default class SyncView extends Component<SyncViewProps, SyncViewState> {
   async exportDatabase() {
     try {
       const resultDump = await dumpUserData();
+      if (isNativeBridgeAvailable()) {
+        // WKWebView cannot trigger programmatic anchor downloads; the
+        // native side writes the file and presents the share sheet.
+        await shareDataAsFile("hanja-reviews.json", JSON.stringify(resultDump));
+        return;
+      }
       const blob = new Blob([JSON.stringify(resultDump)], {
         type: "application/octet-stream",
       });

@@ -3,11 +3,23 @@ import {
   createOrGetDatabase,
   getKVVFSQueryFunctions,
 } from "./KVVFSQueryProvider";
+import {
+  isNativeBridgeAvailable,
+  getSwiftQueryFunctions,
+} from "./SwiftQueryProvider";
 
 let dbProviderSingleton = undefined;
 
 const initializeQueryProvider = async () => {
   if (dbProviderSingleton) {
+    return dbProviderSingleton;
+  }
+  // Inside the iOS app shell the native Swift provider is always available
+  // and preferred: OPFS is disabled there and the bridge talks to native
+  // SQLite directly.
+  if (isNativeBridgeAvailable()) {
+    dbProviderSingleton = getSwiftQueryFunctions();
+    console.log("Initialized native Swift query provider.");
     return dbProviderSingleton;
   }
   const opfsInit = await initOPFSWorker();

@@ -1,0 +1,47 @@
+# Xcode project for the native iOS shell that hosts the web app in a
+# WKWebView. Generate the .xcodeproj with:
+#
+#   cd ios && xcodegen generate
+#
+# The web bundle (../dist) is rsynced into the .app by the pre-build script
+# below, so run `npm run build` in the repo root first. Simulator builds need
+# no signing; device signing is a separate decision (see AGENTS.md).
+name: HanjaGraph
+options:
+  bundleIdPrefix: com.stalbaum
+  deploymentTarget:
+    iOS: "17.0"
+  createIntermediateGroups: true
+targets:
+  HanjaGraph:
+    type: application
+    platform: iOS
+    sources:
+      - path: HanjaGraph
+    preBuildScripts:
+      - name: Sync web bundle
+        # Always run: dist/ changes whenever the web app is rebuilt, which
+        # xcodegen's dependency analysis cannot see. rsyncs into a www/
+        # subdirectory (never the bundle root) so --delete can't remove the
+        # app binary or Info.plist from a previous build.
+        script: |
+          set -eu
+          DIST="$SRCROOT/../dist"
+          if [ ! -f "$DIST/index.html" ]; then
+            echo "error: $DIST/index.html not found - run 'npm run build' in the repo root first." >&2
+            exit 1
+          fi
+          mkdir -p "$BUILT_PRODUCTS_DIR/$FULL_PRODUCT_NAME/www"
+          rsync -a --delete "$DIST/" "$BUILT_PRODUCTS_DIR/$FULL_PRODUCT_NAME/www/"
+        basedOnDependencyAnalysis: false
+    settings:
+      base:
+        # A real plist (not generated): the scene manifest needed for the
+        # iOS 27 SDK lifecycle cannot be expressed via INFOPLIST_KEY_*
+        # settings. Set via build settings rather than xcodegen's `info:`
+        # key, which rewrites the file and drops unknown keys.
+        INFOPLIST_FILE: HanjaGraph/Info.plist
+        MARKETING_VERSION: "1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        PRODUCT_BUNDLE_IDENTIFIER: com.stalbaum.hanjagraph
+        TARGETED_DEVICE_FAMILY: "1"

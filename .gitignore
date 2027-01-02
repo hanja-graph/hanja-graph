@@ -31,6 +31,9 @@ data-raw/**
 /Unihan/
 전체 내려받기_*.zip
 
+# Xcode build output (ios/build is the -derivedDataPath used by xcodebuild)
+ios/build
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json

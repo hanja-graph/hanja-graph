@@ -132,6 +132,10 @@ export default function App() {
       <div>
         <Routes>
           <Route path="/" element={<Layout />}>
+            {/* The bare root has no content of its own: land on the search
+                page so a fresh load (or a bookmarked "/" URL) shows a
+                usable screen instead of an empty body. */}
+            <Route index element={<Navigate to="/search" replace />} />
             <Route path="search">
               <Route index element={<SearchView />} />
               <Route path=":searchQuery" element={<SearchView />} />

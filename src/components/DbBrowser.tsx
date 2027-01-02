@@ -9,6 +9,10 @@ import {
   initializeAndSeedDictionary,
   invalidateSeedQueryCache,
 } from "../data/CardDataProvider";
+import {
+  isNativeBridgeAvailable,
+  shareDatabaseFile,
+} from "../db/SwiftQueryProvider";
 import { Component } from "react";
 
 class ReplProps {}
@@ -66,6 +70,12 @@ export default class DbBrowser extends Component<ReplProps, ReplState> {
 
   async exportDatabase() {
     try {
+      if (isNativeBridgeAvailable()) {
+        // WKWebView cannot trigger programmatic anchor downloads; the
+        // native side writes the file and presents the share sheet.
+        await shareDatabaseFile();
+        return;
+      }
       const resultDump = await exportDatabase();
       const blob = new Blob([resultDump], { type: "application/octet-stream" });
       const url = URL.createObjectURL(blob);
