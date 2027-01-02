@@ -13,6 +13,9 @@ import chineseWordListSchema from "../assets//schemas/chinese_word_list.sql?raw"
 import vietnameseWordListSchema from "../assets//schemas/vietnamese_word_list.sql?raw";
 import hanjaReadingsSchema from "../assets//schemas/hanja_readings.sql?raw";
 import koreanExampleSentencesSchema from "../assets//schemas/korean_example_sentences.sql?raw";
+import japaneseExampleSentencesSchema from "../assets//schemas/japanese_example_sentences.sql?raw";
+import chineseExampleSentencesSchema from "../assets//schemas/chinese_example_sentences.sql?raw";
+import vietnameseExampleSentencesSchema from "../assets//schemas/vietnamese_example_sentences.sql?raw";
 
 
 import radicalsSchema from "../assets//schemas/radicals.sql?raw";
@@ -70,6 +73,21 @@ const loadKoreanExampleSentencesData = (): Promise<string> =>
   import("../assets/sources/krdict/korean_example_sentences.sql?raw").then(
     (module) => module.default
   );
+
+const loadJapaneseExampleSentencesData = (): Promise<string> =>
+  import(
+    "../assets/sources/openjlpt/japanese_example_sentences.sql?raw"
+  ).then((module) => module.default);
+
+const loadChineseExampleSentencesData = (): Promise<string> =>
+  import(
+    "../assets/sources/wiktextract/chinese_example_sentences.sql?raw"
+  ).then((module) => module.default);
+
+const loadVietnameseExampleSentencesData = (): Promise<string> =>
+  import(
+    "../assets/sources/wiktextract/vietnamese_example_sentences.sql?raw"
+  ).then((module) => module.default);
 
 /**
  * In-memory cache for queries against the relatively immutable seed data
@@ -212,13 +230,14 @@ export const initializeAndSeedDictionary = async (
   const enabledLanguages = await getEnabledLanguages();
   // Radicals, Hanja definitions, Hanja words, Korean example sentences,
   // decks, settings, and reviews always run; Japanese, Chinese, and
-  // Vietnamese words only when enabled. Each step reports its progress
-  // once its probe query has decided whether seeding is needed.
+  // Vietnamese words and example sentences only when enabled. Each step
+  // reports its progress once its probe query has decided whether seeding
+  // is needed.
   const totalSteps =
     7 +
-    (enabledLanguages.includes("jp") ? 1 : 0) +
-    (enabledLanguages.includes("cn") ? 1 : 0) +
-    (enabledLanguages.includes("vn") ? 1 : 0);
+    (enabledLanguages.includes("jp") ? 2 : 0) +
+    (enabledLanguages.includes("cn") ? 2 : 0) +
+    (enabledLanguages.includes("vn") ? 2 : 0);
   let step = 0;
   const report = (label: string, seeding: boolean) => {
     step += 1;
@@ -286,16 +305,28 @@ export const initializeAndSeedDictionary = async (
   if (enabledLanguages.includes("jp")) {
     console.log("Seeding Japanese words.");
     await seedJapaneseWordList((seeding) => report("Japanese words", seeding));
+    console.log("Seeding Japanese example sentences.");
+    await seedJapaneseExampleSentences(
+      (seeding) => report("Japanese example sentences", seeding)
+    );
   }
 
   if (enabledLanguages.includes("cn")) {
     console.log("Seeding Chinese words.");
     await seedChineseWordList((seeding) => report("Chinese words", seeding));
+    console.log("Seeding Chinese example sentences.");
+    await seedChineseExampleSentences(
+      (seeding) => report("Chinese example sentences", seeding)
+    );
   }
 
   if (enabledLanguages.includes("vn")) {
     console.log("Seeding Vietnamese words.");
     await seedVietnameseWordList((seeding) => report("Vietnamese words", seeding));
+    console.log("Seeding Vietnamese example sentences.");
+    await seedVietnameseExampleSentences(
+      (seeding) => report("Vietnamese example sentences", seeding)
+    );
   }
 
   // Korean example sentences are unconditional: Korean can never be
@@ -586,6 +617,53 @@ async function seedKoreanExampleSentences(
     koreanExampleSentencesSchema,
     [loadKoreanExampleSentencesData],
     "SELECT * FROM korean_example_sentences LIMIT 1;",
+    onProbe
+  );
+}
+
+/**
+ * Seeds the Japanese example sentences (OpenJLPT) if the table is missing.
+ * Idempotent, like seedJapaneseWordList; runs when Japanese is enabled.
+ */
+async function seedJapaneseExampleSentences(
+  onProbe?: (seeding: boolean) => void
+): Promise<void> {
+  await loadTable(
+    japaneseExampleSentencesSchema,
+    [loadJapaneseExampleSentencesData],
+    "SELECT * FROM japanese_example_sentences LIMIT 1;",
+    onProbe
+  );
+}
+
+/**
+ * Seeds the Chinese example sentences (Wiktionary + Tatoeba) if the table
+ * is missing. Idempotent, like seedChineseWordList; runs when Chinese is
+ * enabled.
+ */
+async function seedChineseExampleSentences(
+  onProbe?: (seeding: boolean) => void
+): Promise<void> {
+  await loadTable(
+    chineseExampleSentencesSchema,
+    [loadChineseExampleSentencesData],
+    "SELECT * FROM chinese_example_sentences LIMIT 1;",
+    onProbe
+  );
+}
+
+/**
+ * Seeds the Vietnamese example sentences (Wiktionary + Tatoeba) if the
+ * table is missing. Idempotent, like seedVietnameseWordList; runs when
+ * Vietnamese is enabled.
+ */
+async function seedVietnameseExampleSentences(
+  onProbe?: (seeding: boolean) => void
+): Promise<void> {
+  await loadTable(
+    vietnameseExampleSentencesSchema,
+    [loadVietnameseExampleSentencesData],
+    "SELECT * FROM vietnamese_example_sentences LIMIT 1;",
     onProbe
   );
 }
@@ -1055,6 +1133,69 @@ export async function getExampleSentences(
   const query = `SELECT sentence
     FROM korean_example_sentences
     WHERE hangul = '${hangul}'
+    ORDER BY rank;`;
+  const queryResult = await cachedSeedQuery(query);
+  if (queryResult.error !== undefined || queryResult.values === undefined) {
+    return [];
+  }
+  return queryResult.values.map((row) => row[0]);
+}
+
+/**
+ * Example sentences for a Japanese word, from the `japanese_example_sentences`
+ * table seeded with OpenJLPT data. Returns up to three sentences ordered by
+ * rank; an empty array when the word has no examples. The lookup key is the
+ * word's `hanjaHangul`: the kanji surface + kana reading, or the kana reading
+ * alone for native-only words (whose `hanja` is NULL in the seed).
+ */
+export async function getJapaneseExampleSentences(
+  hanjaHangul: string
+): Promise<Array<string>> {
+  const query = `SELECT sentence
+    FROM japanese_example_sentences
+    WHERE (hanja || reading = '${hanjaHangul}'
+       OR (hanja IS NULL AND reading = '${hanjaHangul}'))
+    ORDER BY rank;`;
+  const queryResult = await cachedSeedQuery(query);
+  if (queryResult.error !== undefined || queryResult.values === undefined) {
+    return [];
+  }
+  return queryResult.values.map((row) => row[0]);
+}
+
+/**
+ * Example sentences for a Chinese word, from the `chinese_example_sentences`
+ * table seeded with Wiktionary + Tatoeba data. Returns up to three sentences
+ * ordered by rank; an empty array when the word has no examples. The lookup
+ * key is the word's `hanjaHangul`: the headword + pinyin reading.
+ */
+export async function getChineseExampleSentences(
+  hanjaHangul: string
+): Promise<Array<string>> {
+  const query = `SELECT sentence
+    FROM chinese_example_sentences
+    WHERE hanja || reading = '${hanjaHangul}'
+    ORDER BY rank;`;
+  const queryResult = await cachedSeedQuery(query);
+  if (queryResult.error !== undefined || queryResult.values === undefined) {
+    return [];
+  }
+  return queryResult.values.map((row) => row[0]);
+}
+
+/**
+ * Example sentences for a Vietnamese word, from the
+ * `vietnamese_example_sentences` table seeded with Wiktionary + Tatoeba
+ * data. Returns up to three sentences ordered by rank; an empty array when
+ * the word has no examples. The lookup key is the word's `hanjaHangul`: the
+ * Hán-Việt hanja + reading.
+ */
+export async function getVietnameseExampleSentences(
+  hanjaHangul: string
+): Promise<Array<string>> {
+  const query = `SELECT sentence
+    FROM vietnamese_example_sentences
+    WHERE hanja || reading = '${hanjaHangul}'
     ORDER BY rank;`;
   const queryResult = await cachedSeedQuery(query);
   if (queryResult.error !== undefined || queryResult.values === undefined) {
@@ -2019,12 +2160,15 @@ export async function setEnabledLanguages(
   // untouched and the user can simply retry.
   if (languages.includes("jp") && !previous.includes("jp")) {
     await seedJapaneseWordList();
+    await seedJapaneseExampleSentences();
   }
   if (languages.includes("cn") && !previous.includes("cn")) {
     await seedChineseWordList();
+    await seedChineseExampleSentences();
   }
   if (languages.includes("vn") && !previous.includes("vn")) {
     await seedVietnameseWordList();
+    await seedVietnameseExampleSentences();
   }
   const value = JSON.stringify([...languages]);
   const res = await queryDictionary(

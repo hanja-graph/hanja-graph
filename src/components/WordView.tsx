@@ -8,6 +8,9 @@ import {
   getChineseWord,
   getVietnameseWord,
   getExampleSentences,
+  getJapaneseExampleSentences,
+  getChineseExampleSentences,
+  getVietnameseExampleSentences,
   getEnabledLanguages,
   getHanjaReadingInfo,
   HanjaReadingInfo,
@@ -368,10 +371,10 @@ export default function WordView(props: WordViewProps) {
           // Deck state for the heading controls: whether the card already
           // lives in any deck, the full deck list, and the current default
           // deck. All three are independent reads. Example sentences are a
-          // fourth independent read, keyed on the headword's hangul; they
-          // only exist for Korean words, so the lookup is skipped for the
-          // other dictionaries. The enabled languages are a fifth read,
-          // which gates the per-character reading rows below.
+          // fourth independent read, keyed on the headword: hangul for
+          // Korean, the hanjaHangul key (hanja + reading) for the others.
+          // The enabled languages are a fifth read, which gates the
+          // per-character reading rows below.
           const [inDeck, deckList, defaultDeckName, sentences, enabled] =
             await Promise.all([
               isCardInAnyDeck(found.hanja, found.hangul),
@@ -379,7 +382,11 @@ export default function WordView(props: WordViewProps) {
               getDefaultDeckName(),
               props.lang === "kr"
                 ? getExampleSentences(found.hangul)
-                : Promise.resolve([] as Array<string>),
+                : props.lang === "jp"
+                  ? getJapaneseExampleSentences(found.hanjaHangul)
+                  : props.lang === "cn"
+                    ? getChineseExampleSentences(found.hanjaHangul)
+                    : getVietnameseExampleSentences(found.hanjaHangul),
               getEnabledLanguages(),
             ]);
           if (cancelled) {
