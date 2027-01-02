@@ -39,7 +39,7 @@ npm run build
 - **Build order** – `npm run build` runs `tsc` first; if TypeScript errors exist the build aborts. No separate lint step.
 - **Python server requirements** – `openssl` must be on the PATH; otherwise the script throws with a clear error.
 - **Database** – SQLite is loaded via `src/db/CardDatabase.js` using OPFS (browser file system), falling back to KVVFS (localStorage) if OPFS is unavailable. No extra setup is required; data lives in the browser's storage.
-- **Seed data** – dictionary seed SQL lives in `src/assets/sources/<source>/` and is imported lazily with `?raw` so each language's seed is code‑split into its own chunk and only fetched when that language is enabled. Seeding logic (schemas, probe queries, language gating) is in `src/data/CardDataProvider.ts`; per‑language word/example lookups and the WordView rendering follow the same pattern for every language.
+- **Seed data** – dictionary seed SQL lives in `src/assets/sources/<source>/`. The large seeds are gzip-compressed into `.sql.gz` siblings by `tools/compress-seeds.mjs` (wired into the `predev`/`prebuild`/`pretest` npm hooks; the `.gz` files are gitignored) and fetched as standalone assets only when that language is enabled. The small static seeds and schemas remain `?raw` imports. Seeding logic (schemas, probe queries, language gating) is in `src/data/CardDataProvider.ts`; per‑language word/example lookups and the WordView rendering follow the same pattern for every language.
 - **Generators** – dictionary data is regenerated with the Python scripts in `data-raw/<source>/`; each generator runs with its own subdirectory as cwd and self‑validates its output. See `data-raw/README.md`.
 
 ## ❗ Gotchas & developer‑specific reminders

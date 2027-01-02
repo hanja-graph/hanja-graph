@@ -5,9 +5,12 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
+    "predev": "node tools/compress-seeds.mjs",
     "dev": "vite --host",
+    "prebuild": "node tools/compress-seeds.mjs",
     "build": "tsc && vite build",
     "preview": "vite preview",
+    "pretest": "node tools/compress-seeds.mjs",
     "test": "vitest --run",
     "typecheck": "tsc --noEmit"
   },

@@ -28,6 +28,13 @@ import radicalsData from "../assets//sources/bravender/radicals.sql?raw";
 import tagsData from "../assets//sources/john/tags.sql?raw";
 import reviewsData from "../assets//sources/john/reviews.sql?raw";
 
+import { fetchGzipSeed } from "./seedAssets.js";
+import hanjaReadingsSeedUrl from "../assets/sources/unihan/hanja_readings.sql.gz?url";
+import koreanExampleSentencesSeedUrl from "../assets/sources/krdict/korean_example_sentences.sql.gz?url";
+import japaneseExampleSentencesSeedUrl from "../assets/sources/openjlpt/japanese_example_sentences.sql.gz?url";
+import chineseExampleSentencesSeedUrl from "../assets/sources/wiktextract/chinese_example_sentences.sql.gz?url";
+import vietnameseExampleSentencesSeedUrl from "../assets/sources/wiktextract/vietnamese_example_sentences.sql.gz?url";
+
 
 
 
@@ -59,35 +66,26 @@ import { KANJI_VARIANT_PAIRS } from "./kanjiVariantMap.js";
 
 /**
  * Lazy loaders for the large seed SQL files. Seeds are only needed when a
- * table's probe query finds it missing, so they are imported on demand
- * instead of being inlined into the entry chunk (together the word-list and
- * example-sentence seeds account for ~90 MB of the bundle otherwise). Each
- * loader downloads its own chunk at run time, only when seeding runs.
+ * table's probe query finds it missing, so the compressed seed assets are
+ * fetched on demand instead of being inlined into the entry chunk (together
+ * the word-list and example-sentence seeds account for ~90 MB of the bundle
+ * otherwise). Each loader downloads and decompresses its own gzip asset at
+ * run time, only when seeding runs.
  */
 const loadHanjaReadingsData = (): Promise<string> =>
-  import("../assets/sources/unihan/hanja_readings.sql?raw").then(
-    (module) => module.default
-  );
+  fetchGzipSeed(hanjaReadingsSeedUrl);
 
 const loadKoreanExampleSentencesData = (): Promise<string> =>
-  import("../assets/sources/krdict/korean_example_sentences.sql?raw").then(
-    (module) => module.default
-  );
+  fetchGzipSeed(koreanExampleSentencesSeedUrl);
 
 const loadJapaneseExampleSentencesData = (): Promise<string> =>
-  import(
-    "../assets/sources/openjlpt/japanese_example_sentences.sql?raw"
-  ).then((module) => module.default);
+  fetchGzipSeed(japaneseExampleSentencesSeedUrl);
 
 const loadChineseExampleSentencesData = (): Promise<string> =>
-  import(
-    "../assets/sources/wiktextract/chinese_example_sentences.sql?raw"
-  ).then((module) => module.default);
+  fetchGzipSeed(chineseExampleSentencesSeedUrl);
 
 const loadVietnameseExampleSentencesData = (): Promise<string> =>
-  import(
-    "../assets/sources/wiktextract/vietnamese_example_sentences.sql?raw"
-  ).then((module) => module.default);
+  fetchGzipSeed(vietnameseExampleSentencesSeedUrl);
 
 /**
  * In-memory cache for queries against the relatively immutable seed data

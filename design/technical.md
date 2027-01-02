@@ -18,9 +18,10 @@ I picked the following technical components.
   `src/db/CardDatabase.js`. On browsers where the database file is already open
   in another tab, the OPFS provider reports contention and the app asks the user
   to close the other tab rather than silently falling back.
-* Dictionary seed SQL is loaded on demand (`?raw` imports, code-split into lazy
-  chunks) rather than bundled into the main page, so first paint stays small
-  and each language's seed is only fetched when that language is enabled.
+* Dictionary seed SQL is gzip-compressed at generation time (see
+  `tools/compress-seeds.mjs`) and loaded on demand as standalone assets
+  rather than bundled into the main page, so first paint stays small and
+  each language's seed is only fetched when that language is enabled.
 * Giving the user the ability to export and import DB artifacts, all of which
   will tend to be quite small (<5 MB) for syncing and sharing between devices.
 * Review scheduling uses a hand-rolled FSRS-4.5 port (`src/scheduler/FSRS.ts`)

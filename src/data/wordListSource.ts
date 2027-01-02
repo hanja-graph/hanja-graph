@@ -10,16 +10,21 @@
  *   bravender   — Bravender's kanji→word list
  *   wiktionary  — Wiktionary-derived glosses (multiple per word)
  *
- * The raw SQL files are referenced with `?raw` via a glob, but the glob is
- * lazy: each seed is split into its own chunk and only downloaded when a
- * table actually needs seeding (see getWordListSeedSql). The import map is
- * keyed by source name.
+ * The compressed seed files are referenced with `?url` via a glob, but the
+ * glob is lazy: each seed is fetched as its own asset only when a table
+ * actually needs seeding (see getWordListSeedSql). The import map is keyed
+ * by source name.
  */
 
-const wordListSeedModules = import.meta.glob("../assets/sources/*/word_list.sql", {
-  query: "?raw",
-  import: "default",
-}) as Record<string, () => Promise<string>>;
+import { fetchGzipSeed } from "./seedAssets.js";
+
+const wordListSeedModules = import.meta.glob(
+  "../assets/sources/*/word_list.sql.gz",
+  {
+    query: "?url",
+    import: "default",
+  }
+) as Record<string, () => Promise<string>>;
 
 /**
  * Source names in priority order (most curated first). Derived from the
@@ -44,17 +49,17 @@ export const WORD_LIST_SOURCE_RANK_SQL = `CASE source
   ELSE 999 END`;
 
 /**
- * Loads the word_list seed for a single source. The seed lives in its own
- * lazily-imported chunk, so the SQL is only downloaded when this is called
- * — repeat loads of an already-seeded database never fetch it.
+ * Loads the word_list seed for a single source. The seed is fetched as its
+ * own compressed asset, so the SQL is only downloaded when this is called —
+ * repeat loads of an already-seeded database never fetch it.
  */
 export const getWordListSeedSql = async (source: string): Promise<string> => {
-  const path = `../assets/sources/${source}/word_list.sql`;
+  const path = `../assets/sources/${source}/word_list.sql.gz`;
   const load = wordListSeedModules[path];
   if (load === undefined) {
     throw new Error(`Missing word_list seed for source: ${source}`);
   }
-  return load();
+  return fetchGzipSeed(await load());
 };
 
 /**

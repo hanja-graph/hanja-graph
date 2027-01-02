@@ -8,16 +8,18 @@
  *   jmdict    — the full JMdict dictionary (large, with frequency markers)
  *   openjlpt  — a curated JLPT word list
  *
- * The raw SQL files are referenced with `?raw` via a glob, but the glob is
- * lazy: each seed is split into its own chunk and only downloaded when a
- * table actually needs seeding (see getJapaneseWordListSeedSql). The import
- * map is keyed by source name.
+ * The compressed seed files are referenced with `?url` via a glob, but the
+ * glob is lazy: each seed is fetched as its own asset only when a table
+ * actually needs seeding (see getJapaneseWordListSeedSql). The import map
+ * is keyed by source name.
  */
 
+import { fetchGzipSeed } from "./seedAssets.js";
+
 const japaneseWordListSeedModules = import.meta.glob(
-  "../assets/sources/*/japanese_word_list.sql",
+  "../assets/sources/*/japanese_word_list.sql.gz",
   {
-    query: "?raw",
+    query: "?url",
     import: "default",
   }
 ) as Record<string, () => Promise<string>>;
@@ -42,19 +44,19 @@ export const JAPANESE_WORD_LIST_SOURCE_RANK_SQL = `CASE source
   ELSE 999 END`;
 
 /**
- * Loads the japanese_word_list seed for a single source. The seed lives in
- * its own lazily-imported chunk, so the SQL is only downloaded when this is
+ * Loads the japanese_word_list seed for a single source. The seed is fetched
+ * as its own compressed asset, so the SQL is only downloaded when this is
  * called — repeat loads of an already-seeded database never fetch it.
  */
 export const getJapaneseWordListSeedSql = async (
   source: string
 ): Promise<string> => {
-  const path = `../assets/sources/${source}/japanese_word_list.sql`;
+  const path = `../assets/sources/${source}/japanese_word_list.sql.gz`;
   const load = japaneseWordListSeedModules[path];
   if (load === undefined) {
     throw new Error(`Missing japanese_word_list seed for source: ${source}`);
   }
-  return load();
+  return fetchGzipSeed(await load());
 };
 
 /**

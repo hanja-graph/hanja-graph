@@ -1,5 +1,5 @@
 import { fileURLToPath } from "node:url";
-import { defineConfig } from "vite";
+import { defineConfig } from "vitest/config";
 import type { Plugin } from "vite";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import {
@@ -222,4 +222,9 @@ export default defineConfig({
     },
   },
   plugins: [react(), mkcert(), compressionPlugin()],
+  test: {
+    // Teach fetch to read root-relative `?url` asset paths from disk so the
+    // gzip-compressed seed loaders work under Vitest (src/testSetup.ts).
+    setupFiles: ["./src/testSetup.ts"],
+  },
 });
