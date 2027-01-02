@@ -12,10 +12,18 @@ dist
 dist-ssr
 *.local
 
-# Raw downloaded dictionary data (large, not for VCS)
-data-raw/
-Unihan.zip
-Unihan/
+# Raw downloaded dictionary data (large corpora stay out of VCS), but the
+# generator scripts and docs ARE in VCS so sources can be re-ingested.
+# `data-raw/**` ignores contents without ignoring the directory itself, so
+# git can still traverse into subdirectories and apply the negations below.
+data-raw/**
+!data-raw/**/
+!data-raw/**/*.py
+!data-raw/README.md
+# Anchored to the repo root: an unanchored "Unihan/" would also match
+# data-raw/unihan/ on case-insensitive filesystems (macOS).
+/Unihan.zip
+/Unihan/
 전체 내려받기_*.zip
 
 # Editor directories and files
