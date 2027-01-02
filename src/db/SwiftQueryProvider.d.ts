@@ -30,3 +30,33 @@ export function shareDataAsFile(
 
 /** Shares a copy of the card database itself via the share sheet. */
 export function shareDatabaseFile(): Promise<boolean>;
+
+/** Result of a cloud-read bridge call. `available` is false when the
+ *  ubiquity container is missing (no entitlement / iCloud off), in which
+ *  case the sync engine treats the whole exchange as a no-op. */
+export interface CloudReadResult {
+  ok: boolean;
+  available?: boolean;
+  exists?: boolean;
+  data?: string;
+  fingerprint?: string;
+  error?: string;
+}
+
+/** Result of a cloud-write bridge call. */
+export interface CloudWriteResult {
+  ok: boolean;
+  error?: string;
+}
+
+/** Reads the iCloud sync file, returning its contents and SHA-256
+ *  fingerprint (or the reason it is unavailable). */
+export function cloudRead(): Promise<CloudReadResult>;
+
+/** Conditionally replaces the iCloud sync file, but only if it still
+ *  matches `fingerprint`. Returns the full result so callers can retry on
+ *  a "cloud changed" conflict. */
+export function cloudWrite(
+  fingerprint: string,
+  text: string
+): Promise<CloudWriteResult>;

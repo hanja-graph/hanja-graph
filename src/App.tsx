@@ -18,6 +18,7 @@ import {
   STUDY_MODES,
   StudyMode,
 } from "./data/CardDataProvider";
+import { runUserDataSync } from "./data/UserDataSync";
 
 import {
   Routes,
@@ -70,6 +71,19 @@ export default function App() {
     }
     setIsInitializing(true);
   });
+
+  // Once the database is ready, install the native background-sync trigger
+  // and kick off one sync pass (a no-op outside the iOS app or when sync
+  // is disabled).
+  useEffect(() => {
+    if (!isInitialized) {
+      return;
+    }
+    window.__hanjaTriggerSync = () => {
+      void runUserDataSync();
+    };
+    void runUserDataSync();
+  }, [isInitialized]);
   if (!isInitialized) {
     if (initError) {
       return (

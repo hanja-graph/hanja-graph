@@ -366,6 +366,33 @@ export const initializeAndSeedDictionary = async (
     "SELECT * FROM settings LIMIT 1;",
     (seeding) => report("Settings", seeding)
   );
+  // Migration: databases created before the iCloud sync feature hold a
+  // `settings` table without the `updated_at` column. Adding a nullable
+  // trailing column is a simple ALTER; existing rows stay NULL (treated as
+  // "oldest" by the merge logic) until they are written again.
+  const settingsTableInfo = await queryDictionary(
+    "PRAGMA table_info(settings);"
+  );
+  if (settingsTableInfo.error !== undefined) {
+    throw new Error(`settings probe failed: ${settingsTableInfo.error}`);
+  }
+  const settingsTableRows: Array<Array<any>> = settingsTableInfo.values ?? [];
+  const settingsHasUpdatedAt = settingsTableRows.some(
+    (row) => row[1] === "updated_at"
+  );
+  if (settingsTableRows.length > 0 && !settingsHasUpdatedAt) {
+    console.log(
+      "Migrating settings: adding the updated_at column (existing rows stay NULL)."
+    );
+    const alterResult = await queryDictionary(
+      "ALTER TABLE settings ADD COLUMN updated_at TEXT;"
+    );
+    if (alterResult.error !== undefined) {
+      throw new Error(
+        `settings migration failed to add updated_at: ${alterResult.error}`
+      );
+    }
+  }
 
   console.log("Seeding reviews.");
   // Migration: databases created before the FSRS-4.5 rewrite hold a legacy
@@ -1034,10 +1061,19 @@ export interface ExtraWordsDump {
   english: Array<string>;
 }
 
+export interface SettingsDump {
+  key: Array<string>;
+  value: Array<string>;
+  updatedAt: Array<string | null>;
+}
+
 export interface UserDataDump {
   reviews: ReviewDump;
   tags: TagsDump;
   extra_words: ExtraWordsDump;
+  // Optional: dumps written before the iCloud sync feature have no
+  // settings section. Importers must tolerate both shapes.
+  settings?: SettingsDump;
 }
 
 export const validateReviewDump = (obj: any): ReviewDump => {
@@ -1104,6 +1140,28 @@ export const validateTagsDump = (obj: any): ReviewDump => {
 export const validateUserDataDump = (obj: any): UserDataDump => {
   validateReviewDump(obj["reviews"]);
   validateTagsDump(obj["tags"]);
+  // The settings section is new with the iCloud sync feature; older dumps
+  // simply lack it. When present, validate it leniently (same columnar
+  // shape rules as the other sections) so corrupt data is caught here
+  // rather than deep inside the import.
+  const settings = obj["settings"];
+  if (settings !== undefined) {
+    const fields = ["key", "value", "updatedAt"];
+    for (const field of fields) {
+      if (settings[field] === undefined) {
+        throw new Error(`Field settings.${field} does not exist on blob.`);
+      }
+    }
+    const prevailingLength: number = settings[fields[0]].length;
+    for (const field of fields) {
+      const thisLength: number = settings[field].length;
+      if (thisLength != prevailingLength) {
+        throw new Error(
+          `Field settings.${field} is of length ${thisLength}, not ${prevailingLength}.`
+        );
+      }
+    }
+  }
   const res = obj as UserDataDump;
   return res;
 };
@@ -1952,8 +2010,8 @@ export async function getDefaultDeckName(): Promise<string> {
 
 export async function setDefaultDeckName(name: string): Promise<void> {
   const res = await queryDictionary(
-    `INSERT INTO settings(key, value) VALUES ('default_deck', '${name}')
-     ON CONFLICT(key) DO UPDATE SET value = excluded.value;`
+    `INSERT INTO settings(key, value, updated_at) VALUES ('default_deck', '${name}', '${formatSqlDateTime(new Date())}')
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at;`
   );
   if (res.error !== undefined) {
     throw new Error(res.error);
@@ -1978,8 +2036,8 @@ export async function getScratchpadOpen(): Promise<boolean> {
 
 export async function setScratchpadOpen(open: boolean): Promise<void> {
   const res = await queryDictionary(
-    `INSERT INTO settings(key, value) VALUES ('scratchpad_open', '${open ? "true" : "false"}')
-     ON CONFLICT(key) DO UPDATE SET value = excluded.value;`
+    `INSERT INTO settings(key, value, updated_at) VALUES ('scratchpad_open', '${open ? "true" : "false"}', '${formatSqlDateTime(new Date())}')
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at;`
   );
   if (res.error !== undefined) {
     throw new Error(res.error);
@@ -2005,8 +2063,8 @@ export async function getPracticeTextInput(): Promise<boolean> {
 
 export async function setPracticeTextInput(on: boolean): Promise<void> {
   const res = await queryDictionary(
-    `INSERT INTO settings(key, value) VALUES ('practice_text_input', '${on ? "true" : "false"}')
-     ON CONFLICT(key) DO UPDATE SET value = excluded.value;`
+    `INSERT INTO settings(key, value, updated_at) VALUES ('practice_text_input', '${on ? "true" : "false"}', '${formatSqlDateTime(new Date())}')
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at;`
   );
   if (res.error !== undefined) {
     throw new Error(res.error);
@@ -2040,8 +2098,8 @@ export async function getDesiredRetention(): Promise<number> {
 
 export async function setDesiredRetention(retention: number): Promise<void> {
   const res = await queryDictionary(
-    `INSERT INTO settings(key, value) VALUES ('desired_retention', '${retention}')
-     ON CONFLICT(key) DO UPDATE SET value = excluded.value;`
+    `INSERT INTO settings(key, value, updated_at) VALUES ('desired_retention', '${retention}', '${formatSqlDateTime(new Date())}')
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at;`
   );
   if (res.error !== undefined) {
     throw new Error(res.error);
@@ -2170,8 +2228,8 @@ export async function setEnabledLanguages(
   }
   const value = JSON.stringify([...languages]);
   const res = await queryDictionary(
-    `INSERT INTO settings(key, value) VALUES ('enabled_languages', '${value}')
-     ON CONFLICT(key) DO UPDATE SET value = excluded.value;`
+    `INSERT INTO settings(key, value, updated_at) VALUES ('enabled_languages', '${value}', '${formatSqlDateTime(new Date())}')
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at;`
   );
   if (res.error !== undefined) {
     throw new Error(res.error);
@@ -2207,8 +2265,35 @@ export async function setLanguagePriority(
 ): Promise<void> {
   const value = JSON.stringify([...languages]);
   const res = await queryDictionary(
-    `INSERT INTO settings(key, value) VALUES ('language_priority', '${value}')
-     ON CONFLICT(key) DO UPDATE SET value = excluded.value;`
+    `INSERT INTO settings(key, value, updated_at) VALUES ('language_priority', '${value}', '${formatSqlDateTime(new Date())}')
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at;`
+  );
+  if (res.error !== undefined) {
+    throw new Error(res.error);
+  }
+}
+
+/**
+ * Whether iCloud sync of user data is enabled. Only meaningful inside the
+ * iOS app (the toggle is hidden on the web); persisted in the settings
+ * table so the choice survives restarts, and synced like other settings.
+ * Defaults to false: the user opts in explicitly.
+ */
+export async function getSyncEnabled(): Promise<boolean> {
+  const res = await queryDictionary(
+    "SELECT value FROM settings WHERE key = 'sync_enabled';"
+  );
+  if (res.error !== undefined) {
+    throw new Error(res.error);
+  }
+  const row = res.values?.[0];
+  return typeof row?.[0] === "string" ? row[0] === "true" : false;
+}
+
+export async function setSyncEnabled(enabled: boolean): Promise<void> {
+  const res = await queryDictionary(
+    `INSERT INTO settings(key, value, updated_at) VALUES ('sync_enabled', '${enabled ? "true" : "false"}', '${formatSqlDateTime(new Date())}')
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at;`
   );
   if (res.error !== undefined) {
     throw new Error(res.error);
@@ -2499,10 +2584,28 @@ export async function dumpUserData(): Promise<UserDataDump> {
     dump.extra_words.hangul.push(elem[1]);
     dump.extra_words.english.push(elem[2]);
   }
+  // The settings section feeds iCloud sync. practice_text_input is the
+  // review-mode choice and is deliberately excluded from the dump: it is
+  // exempt from sync entirely (see UserDataSync).
+  query = `SELECT key, value, updated_at FROM settings WHERE key <> 'practice_text_input';`;
+  res = await queryDictionary(query);
+  if (res.error !== undefined) {
+    throw new Error(res.error);
+  }
+  dump.settings = { key: [], value: [], updatedAt: [] };
+  for (const elem of res.values) {
+    dump.settings.key.push(elem[0]);
+    dump.settings.value.push(elem[1]);
+    dump.settings.updatedAt.push(elem[2] ?? null);
+  }
   return dump;
 }
 
 export async function importUserDataDump(dump: UserDataDump): Promise<void> {
+  // Escape single quotes so values containing them (deck names, English
+  // glosses, setting values) cannot break the transaction: a doubled
+  // quote stores back as one.
+  const sqlEscape = (value: string): string => value.replace(/'/g, "''");
   let i = 0;
   let query = "BEGIN;\n";
   if (dump.extra_words.english.length > 0) {
@@ -2513,7 +2616,9 @@ export async function importUserDataDump(dump: UserDataDump): Promise<void> {
     while (i < dump.extra_words.hanja.length) {
       query += `(${buildHanjaString(
         dump.extra_words.hanja[i]
-      )}, '${dump.extra_words.hangul[i]}', '${dump.extra_words.english[i]}', 'custom', 'custom')`;
+      )}, '${dump.extra_words.hangul[i]}', '${sqlEscape(
+        dump.extra_words.english[i]
+      )}', 'custom', 'custom')`;
       if (i + 1 < dump.extra_words.hanja.length) {
         query += ",\n";
       } else {
@@ -2533,27 +2638,30 @@ export async function importUserDataDump(dump: UserDataDump): Promise<void> {
       ? "NULL"
       : typeof value === "number"
         ? `${value}`
-        : `'${value}'`;
-  query +=
-    "INSERT INTO reviews(hanja, hangul, mode, state, step, stability, difficulty, due, last_reviewed) VALUES\n";
-  while (i < dump.reviews.hanja.length) {
-    query += `(${buildHanjaString(dump.reviews.hanja[i])}, '${
-      dump.reviews.hangul[i]
-    }', '${dump.reviews.mode[i]}', ${dump.reviews.state[i]}, ${sqlValue(
-      dump.reviews.step[i]
-    )}, ${sqlValue(dump.reviews.stability[i])}, ${sqlValue(
-      dump.reviews.difficulty[i]
-    )}, '${dump.reviews.due[i]}', ${sqlValue(
-      dump.reviews.lastReviewed[i]
-    )})`;
-    if (i + 1 < dump.reviews.hanja.length) {
-      query += ",\n";
-    } else {
-      query += "\n";
+        : `'${sqlEscape(value)}'`;
+  // Guarded: an empty reviews list would otherwise emit
+  // `INSERT ... VALUES` with no rows and fail the whole transaction.
+  if (dump.reviews.hanja.length > 0) {
+    query +=
+      "INSERT INTO reviews(hanja, hangul, mode, state, step, stability, difficulty, due, last_reviewed) VALUES\n";
+    while (i < dump.reviews.hanja.length) {
+      query += `(${buildHanjaString(dump.reviews.hanja[i])}, '${
+        dump.reviews.hangul[i]
+      }', '${dump.reviews.mode[i]}', ${dump.reviews.state[i]}, ${sqlValue(
+        dump.reviews.step[i]
+      )}, ${sqlValue(dump.reviews.stability[i])}, ${sqlValue(
+        dump.reviews.difficulty[i]
+      )}, '${dump.reviews.due[i]}', ${sqlValue(
+        dump.reviews.lastReviewed[i]
+      )})`;
+      if (i + 1 < dump.reviews.hanja.length) {
+        query += ",\n";
+      } else {
+        query += "\n";
+      }
+      i++;
     }
-    i++;
-  }
-  query += `
+    query += `
   ON CONFLICT(hanja, hangul, mode) DO UPDATE SET
     state=excluded.state,
     step=excluded.step,
@@ -2562,20 +2670,43 @@ export async function importUserDataDump(dump: UserDataDump): Promise<void> {
     due=excluded.due,
     last_reviewed=excluded.last_reviewed;
     `;
+  }
   i = 0;
   query += "DELETE FROM tags;\n";
-  query += "INSERT INTO tags(hanja, hangul, name) VALUES\n";
-  while (i < dump.tags.hanja.length) {
-    query += `(${buildHanjaString(dump.tags.hanja[i])}, '${
-      dump.tags.hangul[i]
-    }', '${dump.tags.name[i]}')`;
-    if (i + 1 < dump.tags.hanja.length) {
-      query += `,
+  // Same empty-list guard as reviews: with no rows the DELETE above
+  // stands alone and simply clears the table (the dump is authoritative).
+  if (dump.tags.hanja.length > 0) {
+    query += "INSERT INTO tags(hanja, hangul, name) VALUES\n";
+    while (i < dump.tags.hanja.length) {
+      query += `(${buildHanjaString(dump.tags.hanja[i])}, '${
+        dump.tags.hangul[i]
+      }', '${sqlEscape(dump.tags.name[i])}')`;
+      if (i + 1 < dump.tags.hanja.length) {
+        query += `,
         `;
-    } else {
-      query += ";\n";
+      } else {
+        query += ";\n";
+      }
+      i++;
     }
-    i++;
+  }
+  // Settings: upsert with updated_at so the per-key merge timestamps
+  // survive the round trip. Keys absent from the dump keep their local
+  // values — the merge function has already resolved the conflicts, so
+  // this write is unconditional last-writer-wins per key.
+  if (dump.settings !== undefined) {
+    for (let j = 0; j < dump.settings.key.length; j++) {
+      const updatedAt = dump.settings.updatedAt[j];
+      query += `INSERT INTO settings(key, value, updated_at) VALUES ('${sqlEscape(
+        dump.settings.key[j]
+      )}', '${sqlEscape(dump.settings.value[j])}', ${
+        updatedAt === null || updatedAt === undefined
+          ? "NULL"
+          : `'${sqlEscape(updatedAt)}'`
+      })
+      ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at;
+      `;
+    }
   }
   query += "COMMIT;\n";
   const res = await queryDictionary(query);

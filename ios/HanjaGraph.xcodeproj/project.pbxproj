@@ -7,7 +7,6 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
-		12235F0E269E340C56C6A66B /* SnapshotSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A9DE8B12C87AB963B78C9C9 /* SnapshotSync.swift */; };
 		3A73DC59A6E1CF7C0A341C7A /* WebViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC0D70E1D05C212B03886462 /* WebViewController.swift */; };
 		70F3B1E53B7EF3BC56B5FB66 /* DatabaseBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 70BC8C2BEAD60DF0069159B9 /* DatabaseBridge.swift */; };
 		7FED7F968D3765237EB06B36 /* SceneDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3084288B2353710D30798D47 /* SceneDelegate.swift */; };
@@ -16,7 +15,6 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
-		0A9DE8B12C87AB963B78C9C9 /* SnapshotSync.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SnapshotSync.swift; sourceTree = "<group>"; };
 		3084288B2353710D30798D47 /* SceneDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SceneDelegate.swift; sourceTree = "<group>"; };
 		3D06FEB466741A20F12EC7BB /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		70BC8C2BEAD60DF0069159B9 /* DatabaseBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DatabaseBridge.swift; sourceTree = "<group>"; };
@@ -35,7 +33,6 @@
 				70BC8C2BEAD60DF0069159B9 /* DatabaseBridge.swift */,
 				3D06FEB466741A20F12EC7BB /* Info.plist */,
 				3084288B2353710D30798D47 /* SceneDelegate.swift */,
-				0A9DE8B12C87AB963B78C9C9 /* SnapshotSync.swift */,
 				AC0D70E1D05C212B03886462 /* WebViewController.swift */,
 			);
 			path = HanjaGraph;
@@ -139,7 +136,6 @@
 				8B9A20B0111CE60AD8F8B8BB /* BundleSchemeHandler.swift in Sources */,
 				70F3B1E53B7EF3BC56B5FB66 /* DatabaseBridge.swift in Sources */,
 				7FED7F968D3765237EB06B36 /* SceneDelegate.swift in Sources */,
-				12235F0E269E340C56C6A66B /* SnapshotSync.swift in Sources */,
 				3A73DC59A6E1CF7C0A341C7A /* WebViewController.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

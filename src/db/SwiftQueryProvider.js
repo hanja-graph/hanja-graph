@@ -5,16 +5,20 @@
 //
 //   JS -> Swift, chunked postMessage (large payloads like seed scripts are
 //   split so WebKit message bodies stay small):
-//     {kind: "sql",    id, data}             x N, then {kind: "sql-end",    id}
-//     {kind: "import", id, data(base64)}     x N, then {kind: "import-end", id}
-//     {kind: "share",  id, name, data(b64)}  x N, then {kind: "share-end",  id}
-//     {kind: "export", id}                        (single message)
-//     {kind: "share-db", id}                      (single message)
+//     {kind: "sql",         id, data}            x N, then {kind: "sql-end",         id}
+//     {kind: "import",      id, data(base64)}    x N, then {kind: "import-end",      id}
+//     {kind: "share",       id, name, data(b64)} x N, then {kind: "share-end",       id}
+//     {kind: "cloud-write", id, fingerprint, data} x N, then {kind: "cloud-write-end", id}
+//     {kind: "export",      id}                       (single message)
+//     {kind: "share-db",    id}                       (single message)
+//     {kind: "cloud-read",  id}                       (single message)
 //
 //   Swift -> JS, once per request id: window.__hanjaResolve(id, result)
-//   where result is {columns, values} (query), {data} (export) or
-//   {ok, error?} (import/share). Providers never throw: failures come back
-//   as {error} payloads, matching the QueryResponse contract.
+//   where result is {columns, values} (query), {data} (export),
+//   {ok, error?} (import/share/cloud-write) or
+//   {ok, available, exists, data?, fingerprint?} (cloud-read). Providers
+//   never throw: failures come back as {error} payloads, matching the
+//   QueryResponse contract.
 
 const BRIDGE_HANDLER_NAME = "hanjaBridge";
 
@@ -168,6 +172,36 @@ export const shareDatabaseFile = async () => {
   const id = uuidv4();
   const result = await sendRequest(id, [{ kind: "share-db", id: id }]);
   return !!result.ok;
+};
+
+// Reads the iCloud sync file (Documents/hanja-reviews.json in the ubiquity
+// container). Returns {ok, available, exists, data?, fingerprint?}:
+//   available: false  -> no ubiquity container (entitlement missing, iCloud
+//                        unavailable): the sync engine treats this as a
+//                        graceful no-op, not an error.
+//   exists: false     -> container available but no cloud file yet.
+//   data/fingerprint  -> file contents and its SHA-256 hex fingerprint,
+//                        echoed back on cloud-write for the conditional
+//                        replace.
+export const cloudRead = async () => {
+  const id = uuidv4();
+  return sendRequest(id, [{ kind: "cloud-read", id: id }]);
+};
+
+// Conditionally replaces the iCloud sync file: the write only lands if the
+// cloud copy still matches `fingerprint` (the SHA-256 hex of the version
+// this device last read). Resolves with the full result object
+// ({ok} or {ok: false, error}) so the sync engine can retry on "cloud
+// changed" without re-reading the error shape.
+export const cloudWrite = async (fingerprint, text) => {
+  const id = uuidv4();
+  return postBinaryRequest(
+    id,
+    "cloud-write",
+    "cloud-write-end",
+    new TextEncoder().encode(text),
+    { fingerprint: fingerprint }
+  );
 };
 
 export const getSwiftQueryFunctions = () => {

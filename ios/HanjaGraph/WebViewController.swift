@@ -29,19 +29,13 @@ final class WebViewController: UIViewController {
         // The bridge now has its web view for sending results back.
         databaseBridge.webView = webView
 
-        // iCloud snapshot sync: adopt any newer snapshot before the web app
-        // gets a chance to seed or query, then start the web view.
-        if let databaseURL = SnapshotSync.databaseURL() {
-            SnapshotSync.pullSnapshot(databaseURL: databaseURL) { [weak self] _ in
-                self?.loadWebApp()
-            }
-        } else {
-            loadWebApp()
-        }
+        // User-data sync runs inside the web app (see src/data/UserDataSync.ts);
+        // the Swift side only triggers it and stays alive for it.
+        loadWebApp()
 
-        // Push a consistent snapshot whenever the app heads to the
-        // background. A background task keeps the VACUUM alive past the
-        // brief suspension window.
+        // Trigger a sync whenever the app heads to the background. A
+        // background task keeps the JS side alive past the brief
+        // suspension window.
         NotificationCenter.default.addObserver(
             self,
             selector: #selector(appDidEnterBackground),
@@ -63,24 +57,22 @@ final class WebViewController: UIViewController {
     }
 
     @objc private func appDidEnterBackground() {
-        guard let databaseURL = SnapshotSync.databaseURL() else { return }
         let application = UIApplication.shared
         backgroundTask = application.beginBackgroundTask(
-            withName: "SnapshotSync.push"
+            withName: "UserDataSync"
         ) { [weak self] in
-            // Time expired: the push is best-effort, just clean up.
+            // Time expired: the sync is best-effort, just clean up.
             guard let self else { return }
             if self.backgroundTask != .invalid {
                 application.endBackgroundTask(self.backgroundTask)
                 self.backgroundTask = .invalid
             }
         }
-        SnapshotSync.pushSnapshot(databaseURL: databaseURL) { [weak self] _ in
-            guard let self else { return }
-            if self.backgroundTask != .invalid {
-                application.endBackgroundTask(self.backgroundTask)
-                self.backgroundTask = .invalid
-            }
-        }
+        // The JS side checks the sync-enabled setting itself; asking it is
+        // cheap and a no-op when sync is off.
+        webView.evaluateJavaScript(
+            "window.__hanjaTriggerSync && window.__hanjaTriggerSync()",
+            completionHandler: nil
+        )
     }
 }

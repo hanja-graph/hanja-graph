@@ -9,7 +9,11 @@ import {
   setEnabledLanguages,
   getLanguagePriority,
   setLanguagePriority,
+  getSyncEnabled,
+  setSyncEnabled,
 } from "../data/CardDataProvider";
+import { isNativeBridgeAvailable } from "../db/SwiftQueryProvider";
+import { runUserDataSync } from "../data/UserDataSync";
 import About from "./AboutView";
 
 /** Human-readable names for the language checkboxes and priority list. */
@@ -40,16 +44,20 @@ export default function SettingsView() {
   const [error, setError] = useState<string | null>(null);
   // The FSRS desired-retention knob (null until loaded).
   const [retention, setRetention] = useState<number | null>(null);
+  // iCloud sync toggle; only loaded (and only shown) inside the iOS app.
+  const [syncEnabled, setSync] = useState<boolean | null>(null);
 
   useEffect(() => {
     Promise.all([
       getEnabledLanguages(),
       getLanguagePriority(),
       getDesiredRetention(),
-    ]).then(([enabled, priority, retention]) => {
+      isNativeBridgeAvailable() ? getSyncEnabled() : Promise.resolve(null),
+    ]).then(([enabled, priority, retention, sync]) => {
       setEnabled(enabled);
       setPriority(priority);
       setRetention(retention);
+      setSync(sync);
     });
   }, []);
 
@@ -89,6 +97,21 @@ export default function SettingsView() {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
       setBusyMessage(null);
+    }
+  };
+
+  const changeSync = async (checked: boolean) => {
+    setSync(checked);
+    setError(null);
+    try {
+      await setSyncEnabled(checked);
+      if (checked) {
+        // Push/pull straight away so enabling sync does not wait for the
+        // next background trip.
+        runUserDataSync();
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
     }
   };
 
@@ -209,6 +232,28 @@ export default function SettingsView() {
           onChange={(e) => changeRetention(Number(e.target.value))}
         />
       </p>
+      {syncEnabled !== null && (
+        <>
+          <h3>iCloud sync</h3>
+          <p>
+            Keep reviews, decks and settings in sync across your devices
+            through iCloud. The card database itself is never uploaded — each
+            device rebuilds it from the bundled dictionaries and syncs only
+            your own data.
+          </p>
+          <p>
+            <label>
+              <input
+                type="checkbox"
+                checked={syncEnabled}
+                disabled={busyMessage !== null}
+                onChange={(e) => changeSync(e.target.checked)}
+              />{" "}
+              Sync with iCloud
+            </label>
+          </p>
+        </>
+      )}
       {busyMessage !== null && <p className="settings-status">{busyMessage}</p>}
       {error !== null && <p className="settings-error">{error}</p>}
       <hr />

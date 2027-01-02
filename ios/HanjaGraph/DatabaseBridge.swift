@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import SQLite3
 import UIKit
@@ -10,11 +11,13 @@ import WebKit
 //
 //   JS -> Swift, chunked (large payloads, e.g. multi-megabyte seed scripts,
 //   are split because WebKit message bodies should stay small):
-//     {kind: "sql",    id, data}            x N, then {kind: "sql-end",    id}
-//     {kind: "import", id, data(base64)}    x N, then {kind: "import-end", id}
-//     {kind: "share",  id, name, data(b64)} x N, then {kind: "share-end",  id}
-//     {kind: "export", id}                       (single message)
-//     {kind: "share-db", id}                     (single message)
+//     {kind: "sql",         id, data}              x N, then {kind: "sql-end",         id}
+//     {kind: "import",      id, data(base64)}      x N, then {kind: "import-end",      id}
+//     {kind: "share",       id, name, data(b64)}   x N, then {kind: "share-end",       id}
+//     {kind: "cloud-write", id, fingerprint, data} x N, then {kind: "cloud-write-end", id}
+//     {kind: "export",      id}                         (single message)
+//     {kind: "share-db",    id}                         (single message)
+//     {kind: "cloud-read",  id}                         (single message)
 //
 //   Chunks of one request are posted synchronously in order, and WebKit
 //   delivers script messages in post order, so no sequence numbers are
@@ -26,7 +29,8 @@ import WebKit
 //     {columns: [...], values: [[...]]}                  query succeeded
 //     {columns: [], values: [], error: "..."}             query failed
 //     {data: "<base64>"}                                  database export
-//     {ok: true} / {ok: false, error: "..."}              import / share
+//     {ok: true} / {ok: false, error: "..."}              import / share / cloud-write
+//     {ok, available, exists, data, fingerprint}          cloud-read
 //
 // Providers never throw: failures come back as {error} payloads, matching
 // the JS-side QueryResponse contract.
@@ -40,13 +44,19 @@ final class DatabaseBridge: NSObject, WKScriptMessageHandler {
     private var importChunks: [Data] = []
     private var shareChunks: [Data] = []
     private var shareName = "export.bin"
+    private var cloudChunks: [Data] = []
+    // The fingerprint JS read with the cloud copy; only the first
+    // cloud-write chunk carries it (same rule as the share name).
+    private var cloudFingerprint: String?
 
     private let databaseURL: URL
 
     override init() {
         // The working database always lives in Application Support, so SQLite
-        // never touches a synced folder. iCloud sync is snapshot-based: see
-        // SnapshotSync.swift (push on backgrounding, pull on launch).
+        // never touches a synced folder. iCloud sync exports/imports a merged
+        // user-data JSON file instead of the database itself (the merge
+        // logic lives in src/data/UserDataSync.ts); the cloud copy lives in
+        // the ubiquity container's Documents directory.
         let applicationSupportURL = FileManager.default.urls(
             for: .applicationSupportDirectory, in: .userDomainMask
         ).first!
@@ -91,6 +101,17 @@ final class DatabaseBridge: NSObject, WKScriptMessageHandler {
             shareBlob(id: id)
         case "share-db":
             shareDatabase(id: id)
+        case "cloud-write":
+            // Only the first chunk carries the fingerprint; later chunks
+            // must not reset it.
+            if let fingerprint = body["fingerprint"] as? String {
+                cloudFingerprint = fingerprint
+            }
+            appendBase64Chunk(body["data"] as? String, to: &cloudChunks)
+        case "cloud-write-end":
+            writeCloudFile(id: id)
+        case "cloud-read":
+            readCloudFile(id: id)
         default:
             resolve(id, object: ["ok": false, "error": "Unknown message kind '\(kind)'"])
         }
@@ -302,6 +323,113 @@ final class DatabaseBridge: NSObject, WKScriptMessageHandler {
                 try data.write(to: tempURL, options: .atomic)
                 DispatchQueue.main.async {
                     self.presentShareSheet(items: [tempURL])
+                    self.resolve(id, object: ["ok": true])
+                }
+            } catch {
+                let message = error.localizedDescription
+                DispatchQueue.main.async {
+                    self.resolve(id, object: ["ok": false, "error": message])
+                }
+            }
+        }
+    }
+
+    // MARK: - iCloud cloud file
+
+    // The sync file lives in the ubiquity container's Documents directory.
+    // Without the iCloud entitlement url(forUbiquityContainerIdentifier:)
+    // returns nil and every cloud operation degrades to a graceful no-op.
+    static let cloudFileName = "hanja-reviews.json"
+
+    // Sentinel fingerprint meaning "the cloud file did not exist when this
+    // device read it". The conditional write verifies it against the current
+    // state, so two devices racing to create the file cannot both win.
+    static let absentFingerprint = "absent"
+
+    private func cloudFileURL() -> URL? {
+        guard
+            let container = FileManager.default.url(
+                forUbiquityContainerIdentifier: nil)
+        else {
+            return nil
+        }
+        return container
+            .appendingPathComponent("Documents")
+            .appendingPathComponent(Self.cloudFileName)
+    }
+
+    private static func sha256Hex(_ data: Data) -> String {
+        SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+    }
+
+    private func readCloudFile(id: String) {
+        guard let url = cloudFileURL() else {
+            resolve(id, object: ["ok": true, "available": false])
+            return
+        }
+        DispatchQueue.global(qos: .userInitiated).async {
+            guard let data = try? Data(contentsOf: url) else {
+                // No file yet (or unreadable): report "not there" rather
+                // than an error, so the JS side can treat it as a first push.
+                DispatchQueue.main.async {
+                    self.resolve(id, object: [
+                        "ok": true, "available": true, "exists": false,
+                    ])
+                }
+                return
+            }
+            guard let text = String(data: data, encoding: .utf8) else {
+                let message = "cloud file is not valid UTF-8"
+                DispatchQueue.main.async {
+                    self.resolve(id, object: ["ok": false, "error": message])
+                }
+                return
+            }
+            let fingerprint = Self.sha256Hex(data)
+            DispatchQueue.main.async {
+                self.resolve(id, object: [
+                    "ok": true, "available": true, "exists": true,
+                    "data": text, "fingerprint": fingerprint,
+                ])
+            }
+        }
+    }
+
+    private func writeCloudFile(id: String) {
+        var combined = Data()
+        for chunk in cloudChunks {
+            combined.append(chunk)
+        }
+        cloudChunks = []
+        let fingerprint = cloudFingerprint ?? Self.absentFingerprint
+        cloudFingerprint = nil
+        guard let url = cloudFileURL() else {
+            let message = "iCloud is unavailable"
+            resolve(id, object: ["ok": false, "error": message])
+            return
+        }
+        DispatchQueue.global(qos: .userInitiated).async {
+            // Conditional replace: the write only lands when the cloud copy
+            // still matches the fingerprint this device read. "absent" means
+            // the file did not exist at read time, so it must still be absent
+            // now — if another device created it in the meantime the hashes
+            // differ and the JS side retries with a fresh merge.
+            let current = try? Data(contentsOf: url)
+            let currentFingerprint =
+                current.map { Self.sha256Hex($0) } ?? Self.absentFingerprint
+            if currentFingerprint != fingerprint {
+                DispatchQueue.main.async {
+                    self.resolve(id, object: ["ok": false, "error": "cloud changed"])
+                }
+                return
+            }
+            do {
+                try FileManager.default.createDirectory(
+                    at: url.deletingLastPathComponent(),
+                    withIntermediateDirectories: true
+                )
+                try combined.write(to: url, options: .atomic)
+                DispatchQueue.main.async {
                     self.resolve(id, object: ["ok": true])
                 }
             } catch {
