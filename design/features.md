@@ -119,11 +119,22 @@ Following the above observations, we focus on creating a review flow based on th
   (and thereby implicitly reviewed that word).
 * L2 to L1 cards only, since an explicit non-goal of this project is improving functional vocabulary
   directly.
-* Shades of meaning conveyed through example sentences in Korean, not the addition of additional English 
-  synonyms.
+* Shades of meaning conveyed through example sentences (Korean, Japanese, Chinese, and Vietnamese), 
+  not the addition of additional English synonyms.
 * Aggressive deduplication of words that differ only in their grammatical usage and not essential meaning.
 
 
 Another explicit non-goal of this project is to teach its users how to read of write Hanja themselves. In
 my experience, with Korean at least this is a massive waste of time that distracts from actual useful
 language skills.
+
+# Beyond Korean
+
+The same graph structure applies wherever Chinese-character roots do real
+vocabulary work: Japanese kanji, Chinese characters, and Vietnamese Hán-Việt
+readings. The app therefore supports Korean, Japanese, Chinese, and Vietnamese
+word lists; the Settings page lets you enable any combination of them and order
+search results by language priority. Review sessions come in several modes
+(forward, backward, characters, and handwriting practice), each with its own
+schedule, and scheduling is driven by an FSRS-4.5 implementation with an
+adjustable desired retention.
