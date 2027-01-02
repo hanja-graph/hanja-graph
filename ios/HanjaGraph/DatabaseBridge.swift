@@ -44,23 +44,15 @@ final class DatabaseBridge: NSObject, WKScriptMessageHandler {
     private let databaseURL: URL
 
     override init() {
-        // Prefer the iCloud ubiquity container when it is available, so the
-        // database follows the user's iCloud account; otherwise keep it in
-        // Application Support for the app's installed lifetime.
-        if let containerURL = FileManager.default.url(forUbiquityContainerIdentifier: nil) {
-            let documentsURL =
-                containerURL.appendingPathComponent("Documents", isDirectory: true)
-            try? FileManager.default.createDirectory(
-                at: documentsURL, withIntermediateDirectories: true)
-            databaseURL = documentsURL.appendingPathComponent("card-db.sqlite")
-        } else {
-            let applicationSupportURL = FileManager.default.urls(
-                for: .applicationSupportDirectory, in: .userDomainMask
-            ).first!
-            try? FileManager.default.createDirectory(
-                at: applicationSupportURL, withIntermediateDirectories: true)
-            databaseURL = applicationSupportURL.appendingPathComponent("card-db.sqlite")
-        }
+        // The working database always lives in Application Support, so SQLite
+        // never touches a synced folder. iCloud sync is snapshot-based: see
+        // SnapshotSync.swift (push on backgrounding, pull on launch).
+        let applicationSupportURL = FileManager.default.urls(
+            for: .applicationSupportDirectory, in: .userDomainMask
+        ).first!
+        try? FileManager.default.createDirectory(
+            at: applicationSupportURL, withIntermediateDirectories: true)
+        databaseURL = applicationSupportURL.appendingPathComponent("card-db.sqlite")
         super.init()
     }
 
